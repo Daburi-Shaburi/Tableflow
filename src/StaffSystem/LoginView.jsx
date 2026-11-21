@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import './login.css';
-import './login-responsive.css';
+import '../style/login.css';
+import '../style/login-responsive.css';
 
 export default function LoginView({ onLoginSuccess }) {
   const [username, setUsername] = useState('');

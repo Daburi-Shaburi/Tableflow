@@ -2,12 +2,12 @@
 
 import { useState } from 'react';
 import LoginView from '../../StaffSystem/LoginView';
-import AdminDashboard from '../../StaffSystem/AdminDashboard';
-import WaiterDashboard from '../../StaffSystem/WaiterDashboard';
-import FrontDeskDashboard from '../../StaffSystem/FrontDeskDashboard';
-import OwnerDashboard from '../../StaffSystem/OwnerDashboard';
-import InventoryDashboard from '../../StaffSystem/InventoryDashboard';
-import CashierDashboard from '../../StaffSystem/CashierDashboard';
+import AdminDashboard from '../../StaffSystem/Admin/AdminDashboard';
+import WaiterDashboard from '../../StaffSystem/Waiter/WaiterDashboard';
+import FrontDeskDashboard from '../../StaffSystem/FrontDesk/FrontDeskDashboard';
+import OwnerDashboard from '../../StaffSystem/Owner/OwnerDashboard';
+import InventoryDashboard from '../../StaffSystem/InventoryStaff/InventoryDashboard';
+import CashierDashboard from '../../StaffSystem/Cashier/CashierDashboard';
 
 function normalizeRole(rawRole) {
   const key = String(rawRole || '')

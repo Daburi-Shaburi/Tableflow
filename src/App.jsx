@@ -2,12 +2,12 @@ import { useState } from 'react';
 import Queue from './Queuing/Queue.jsx';
 import QueueViewStep from './QueueDisplay/QueueViewStep.jsx';
 import LoginView from './StaffSystem/LoginView.jsx';
-import AdminDashboard from './StaffSystem/AdminDashboard.jsx';
-import WaiterDashboard from './StaffSystem/WaiterDashboard.jsx';
-import FrontDeskDashboard from './StaffSystem/FrontDeskDashboard.jsx';
-import OwnerDashboard from './StaffSystem/OwnerDashboard.jsx';
-import InventoryDashboard from './StaffSystem/InventoryDashboard.jsx';
-import CashierDashboard from './StaffSystem/CashierDashboard.jsx';
+import AdminDashboard from './StaffSystem/Admin/AdminDashboard.jsx';
+import WaiterDashboard from './StaffSystem/Waiter/WaiterDashboard.jsx';
+import FrontDeskDashboard from './StaffSystem/FrontDesk/FrontDeskDashboard.jsx';
+import OwnerDashboard from './StaffSystem/Owner/OwnerDashboard.jsx';
+import InventoryDashboard from './StaffSystem/InventoryStaff/InventoryDashboard.jsx';
+import CashierDashboard from './StaffSystem/Cashier/CashierDashboard.jsx';
 import TablesideOrderView from './TablesideOrder/TablesideOrderView.jsx';
 
 function normalizeRole(rawRole) {
