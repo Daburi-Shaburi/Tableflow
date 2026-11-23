@@ -14,14 +14,13 @@ export function getStartOfCurrent24HourCycle() {
 /**
  * Fetches existing queue items created within the current 24-hour cycle.
  * Falls back gracefully if `created_at` column is not available in the existing table.
- * 
+ *
  * @returns {Promise<Array<{ queue_number: string|number, [key: string]: any }>>}
  */
 export async function getTodaysQueues() {
   const startOfDay = getStartOfCurrent24HourCycle();
 
   try {
-    // Attempt filtering by created_at for the current 24-hour window
     const { data, error } = await supabase
       .from('tbl_queue')
       .select('queue_number, created_at')
@@ -31,7 +30,6 @@ export async function getTodaysQueues() {
       return data;
     }
 
-    // Fallback if created_at column is missing from existing schema
     console.warn(
       'created_at column might not exist; querying queue numbers directly:',
       error?.message
@@ -55,7 +53,7 @@ export async function getTodaysQueues() {
 
 /**
  * Calculates the next queue number that resets back to 001 every 24 hours.
- * 
+ *
  * @param {string} [prefix='A'] - Optional queue prefix letter (defaults to 'A')
  * @returns {Promise<{ nextQueueNumber: string, nextSeq: number, queueCountToday: number }>}
  */
@@ -90,7 +88,6 @@ export async function calculateNextDailyQueueNumber(prefix = 'A') {
     }
   }
 
-  // Next sequence restarts at 1 every day if no tickets exist today, otherwise max + 1
   const nextSeq = maxSequence + 1;
   const nextQueueNumber = `${cleanPrefix}-${String(nextSeq).padStart(3, '0')}`;
 
@@ -113,46 +110,22 @@ export function calculateEstimatedWaitTime(waitingAhead = 0) {
 
 /**
  * Main Backend Queuing Function:
- * 1. Checks Next.js server route /api/queue.
- * 2. Directly inputs queue_id and queue_number (as text, e.g. "C-001") into tbl_queue.
+ * 1. Validates pax.
+ * 2. Generates the next daily queue number (A: 1-2 pax, B: 3-4 pax, C: 5+ pax).
+ * 3. Inserts queue_number, status and pax into tbl_queue.
  *
  * @param {Object} [options]
- * @param {number|string} [options.pax] - Number of diners (used to determine prefix A/B/C)
+ * @param {number|string} options.pax - Number of diners
  * @param {string} [options.prefix] - Custom prefix if specified
- * @returns {Promise<{ queue_id: number|string, queue_number: string, waitTime: string }>}
+ * @returns {Promise<{ queue_id: number|string, queue_number: string, pax: number, waitTime: string }>}
  */
 export async function createQueueTicket(options = {}) {
-  // Method 1: Try Next.js server API endpoint first (/api/queue)
-  if (typeof window !== 'undefined') {
-    try {
-      const response = await fetch('/api/queue', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pax: options.pax, prefix: options.prefix }),
-      });
-
-      if (response.ok) {
-        const resJson = await response.json();
-        if (resJson.success && resJson.data) {
-          return resJson.data;
-        }
-      } else {
-        const errJson = await response.json().catch(() => ({}));
-        if (errJson.error && errJson.error.includes('row-level security')) {
-          throw new Error(
-            'Row-Level Security (RLS) is blocking insert into tbl_queue. Please add an INSERT policy for anon in Supabase.'
-          );
-        }
-      }
-    } catch (err) {
-      if (err.message && err.message.includes('Row-Level Security')) {
-        throw err;
-      }
-      console.warn('API route /api/queue failed, falling back to direct Supabase client:', err);
-    }
+  // 0. Validate pax
+  const numPax = parseInt(options.pax, 10);
+  if (!Number.isInteger(numPax) || numPax <= 0) {
+    throw new Error('Invalid number of diners.');
   }
 
-  // Method 2: Direct Supabase Client
   // 1. Verify connection to Supabase and tbl_queue
   const connection = await testSupabaseConnection();
   if (!connection.isConnected) {
@@ -161,42 +134,35 @@ export async function createQueueTicket(options = {}) {
     );
   }
 
-  // Determine prefix: default 'A', or categorize by pax size (A for 1-2, B for 3-4, C for 5+)
+  // 2. Determine prefix by pax size (A for 1-2, B for 3-4, C for 5+)
   let cleanPrefix = (options.prefix || 'A').toUpperCase().trim();
-  if (options.pax) {
-    const numPax = parseInt(options.pax, 10);
-    if (!isNaN(numPax)) {
-      if (numPax <= 2) cleanPrefix = 'A';
-      else if (numPax <= 4) cleanPrefix = 'B';
-      else cleanPrefix = 'C';
-    }
-  }
+  if (numPax <= 2) cleanPrefix = 'A';
+  else if (numPax <= 4) cleanPrefix = 'B';
+  else cleanPrefix = 'C';
 
-  // 2. Generate the next 24-hour daily resetting sequence number
+  // 3. Generate the next 24-hour daily resetting sequence number
   const { nextQueueNumber, queueCountToday } = await calculateNextDailyQueueNumber(cleanPrefix);
-  const queue_number = nextQueueNumber; // String format e.g. "C-001"
+  const queue_number = nextQueueNumber; // e.g. "C-001"
 
-  // 3. Insert into tbl_queue with status: 'waiting'
-  // queue_number is VARCHAR(20) ("C-001", "A-001", etc.).
-  // queue_id is an auto-incrementing integer in your database,
-  // so we omit queue_id and let PostgreSQL auto-assign it.
-  let insertPayload = {
+  // 4. Insert into tbl_queue
+  const insertPayload = {
     queue_number,
     status: 'waiting',
+    pax: numPax,
   };
+
+  console.log('Inserting into tbl_queue:', insertPayload);
+
+  const selectCols = 'queue_id, queue_number, status, pax';
 
   let insertResult = await supabase
     .from('tbl_queue')
     .insert([insertPayload])
-    .select('queue_id, queue_number, status')
+    .select(selectCols)
     .single();
 
   // If queue_id has no default sequence, assign MAX(queue_id) + 1
-  if (
-    insertResult.error &&
-    insertResult.error.message &&
-    insertResult.error.message.includes('queue_id')
-  ) {
+  if (insertResult.error?.message?.includes('queue_id')) {
     const { data: maxRows } = await supabase
       .from('tbl_queue')
       .select('queue_id')
@@ -209,30 +175,24 @@ export async function createQueueTicket(options = {}) {
     insertResult = await supabase
       .from('tbl_queue')
       .insert([insertPayload])
-      .select('queue_id, queue_number, status')
+      .select(selectCols)
       .single();
   }
 
   // If table requires created_at without default value, retry with explicit timestamp
-  if (
-    insertResult.error &&
-    insertResult.error.message &&
-    insertResult.error.message.includes('created_at')
-  ) {
+  if (insertResult.error?.message?.includes('created_at')) {
     insertResult = await supabase
       .from('tbl_queue')
-      .insert([
-        {
-          ...insertPayload,
-          created_at: new Date().toISOString(),
-        },
-      ])
-      .select('queue_id, queue_number, status')
+      .insert([{ ...insertPayload, created_at: new Date().toISOString() }])
+      .select(selectCols)
       .single();
   }
 
   if (insertResult.error) {
-    if (insertResult.error.code === '42501' || insertResult.error.message?.includes('row-level security')) {
+    if (
+      insertResult.error.code === '42501' ||
+      insertResult.error.message?.includes('row-level security')
+    ) {
       throw new Error(
         'Row-Level Security (RLS) is blocking insert into tbl_queue. Please add an INSERT policy for anon in Supabase.'
       );
@@ -242,12 +202,15 @@ export async function createQueueTicket(options = {}) {
     );
   }
 
+  console.log('Inserted row:', insertResult.data);
+
   const waitTime = calculateEstimatedWaitTime(queueCountToday);
 
   return {
     queue_id: insertResult.data?.queue_id,
     queue_number: insertResult.data?.queue_number || queue_number,
     status: insertResult.data?.status || 'waiting',
+    pax: insertResult.data?.pax ?? numPax,
     waitTime,
   };
 }
