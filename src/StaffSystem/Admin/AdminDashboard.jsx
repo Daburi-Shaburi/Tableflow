@@ -5,6 +5,20 @@ import '../../style/frontdesk.css';
 import '../../style/admin.css';
 import '../../style/admin-responsive.css';
 
+const INITIAL_REG_FORM = {
+  firstName: '',
+  middleName: '',
+  lastName: '',
+  birthday: '',
+  age: '',
+  address: '',
+  email: '',
+  mobile: '',
+  role: '',
+  username: '',
+  password: '',
+};
+
 function formatGmt8Time(date = new Date()) {
   return new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Manila',
@@ -13,6 +27,20 @@ function formatGmt8Time(date = new Date()) {
     second: '2-digit',
     hour12: false,
   }).format(date);
+}
+
+function calculateAge(birthdayStr) {
+  if (!birthdayStr) return '';
+  const birth = new Date(`${birthdayStr}T00:00:00`);
+  if (Number.isNaN(birth.getTime())) return '';
+
+  const today = new Date();
+  let age = today.getFullYear() - birth.getFullYear();
+  const monthDiff = today.getMonth() - birth.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
+    age -= 1;
+  }
+  return age >= 0 ? String(age) : '';
 }
 
 function getFullName(acc) {
@@ -39,6 +67,9 @@ function getEmail(acc) {
 }
 
 export default function AdminDashboard({ user, onLogout }) {
+  const actorRole = String(user?.role || '').trim();
+  const isOwner = actorRole.toLowerCase() === 'owner';
+
   const [activeView, setActiveView] = useState('staff'); // 'staff' | 'register'
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -48,6 +79,13 @@ export default function AdminDashboard({ user, onLogout }) {
   const [accountsError, setAccountsError] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
 
+  // Registration form state
+  const [regForm, setRegForm] = useState(INITIAL_REG_FORM);
+  const [showPassword, setShowPassword] = useState(false);
+  const [regError, setRegError] = useState('');
+  const [regSuccess, setRegSuccess] = useState('');
+  const [submittingReg, setSubmittingReg] = useState(false);
+
   useEffect(() => {
     setCurrentTime(formatGmt8Time());
     const timer = setInterval(() => {
@@ -56,39 +94,33 @@ export default function AdminDashboard({ user, onLogout }) {
     return () => clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    let active = true;
-
-    async function loadAccounts() {
+  async function fetchAccountsList({ showSpinner = true } = {}) {
+    if (showSpinner) {
       setLoadingAccounts(true);
-      setAccountsError('');
-      try {
-        const res = await fetch('/api/admin/accounts', { cache: 'no-store' });
-        const data = await res.json();
-        if (!active) return;
+    }
+    setAccountsError('');
+    try {
+      const res = await fetch('/api/admin/accounts', { cache: 'no-store' });
+      const data = await res.json();
 
-        if (!res.ok) {
-          setAccountsError(data.message || 'Failed to load staff accounts.');
-          setAccounts([]);
-          return;
-        }
+      if (!res.ok) {
+        setAccountsError(data.message || 'Failed to load staff accounts.');
+        setAccounts([]);
+        return;
+      }
 
-        setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
-      } catch {
-        if (active) {
-          setAccountsError('Unable to reach server for staff accounts.');
-        }
-      } finally {
-        if (active) {
-          setLoadingAccounts(false);
-        }
+      setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
+    } catch {
+      setAccountsError('Unable to reach server for staff accounts.');
+    } finally {
+      if (showSpinner) {
+        setLoadingAccounts(false);
       }
     }
+  }
 
-    loadAccounts();
-    return () => {
-      active = false;
-    };
+  useEffect(() => {
+    fetchAccountsList({ showSpinner: true });
   }, []);
 
   useEffect(() => {
@@ -124,6 +156,82 @@ export default function AdminDashboard({ user, onLogout }) {
     setDrawerOpen(false);
     onLogout?.();
   };
+
+  function handleRegFieldChange(field, value) {
+    setRegError('');
+    setRegSuccess('');
+    setRegForm((prev) => {
+      const updated = { ...prev, [field]: value };
+      if (field === 'birthday') {
+        updated.age = calculateAge(value);
+      }
+      return updated;
+    });
+  }
+
+  function handleCancelRegister() {
+    setRegError('');
+    setShowPassword(false);
+    setRegForm(INITIAL_REG_FORM);
+    setActiveView('staff');
+  }
+
+  async function handleRegisterSubmit(e) {
+    e.preventDefault();
+    setRegError('');
+    setRegSuccess('');
+
+    const firstName = regForm.firstName.trim();
+    const lastName = regForm.lastName.trim();
+    const role = regForm.role.trim();
+    const username = regForm.username.trim();
+    const password = regForm.password;
+
+    if (!firstName || !lastName || !role || !username || !password) {
+      setRegError(
+        'Please complete First Name, Last Name, Role, Username, and Password.'
+      );
+      return;
+    }
+
+    setSubmittingReg(true);
+    try {
+      const res = await fetch('/api/admin/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          firstName,
+          middleName: regForm.middleName.trim(),
+          lastName,
+          birthday: regForm.birthday,
+          age: regForm.age,
+          address: regForm.address.trim(),
+          email: regForm.email.trim(),
+          mobile: regForm.mobile.trim(),
+          role,
+          username,
+          password,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        setRegError(data.message || 'Unable to register employee account.');
+        return;
+      }
+
+      setRegForm(INITIAL_REG_FORM);
+      setShowPassword(false);
+      setRegSuccess(data.message || 'Staff account created successfully.');
+      await fetchAccountsList({ showSpinner: false });
+      setActiveView('staff');
+    } catch {
+      setRegError('Network error while creating employee account.');
+    } finally {
+      setSubmittingReg(false);
+    }
+  }
 
   return (
     <div className="fd-page admin-page">
@@ -273,7 +381,9 @@ export default function AdminDashboard({ user, onLogout }) {
         <div className="drawer-header">
           <div>
             <p className="drawer-name">UNLTD 199</p>
-            <p className="drawer-role">Admin Portal</p>
+            <p className="drawer-role">
+              {isOwner ? 'Owner Portal' : 'Admin Portal'}
+            </p>
           </div>
           <button
             type="button"
@@ -312,6 +422,8 @@ export default function AdminDashboard({ user, onLogout }) {
                 activeView === 'register' ? 'drawer-item--active' : ''
               }`}
               onClick={() => {
+                setRegError('');
+                setRegSuccess('');
                 setActiveView('register');
                 setDrawerOpen(false);
               }}
@@ -378,6 +490,15 @@ export default function AdminDashboard({ user, onLogout }) {
           </div>
 
           <section className="panel panel--flush">
+            {regSuccess && (
+              <p
+                className="form-success"
+                role="status"
+                style={{ margin: '12px 16px' }}
+              >
+                {regSuccess}
+              </p>
+            )}
             {accountsError && (
               <p
                 className="form-error"
@@ -433,7 +554,11 @@ export default function AdminDashboard({ user, onLogout }) {
                 type="button"
                 className="button button--primary button--small"
                 id="go-register"
-                onClick={() => setActiveView('register')}
+                onClick={() => {
+                  setRegError('');
+                  setRegSuccess('');
+                  setActiveView('register');
+                }}
               >
                 <svg className="icon">
                   <use href="#icon-user-plus" />
@@ -463,8 +588,18 @@ export default function AdminDashboard({ user, onLogout }) {
               id="register-form"
               noValidate
               autoComplete="off"
-              onSubmit={(e) => e.preventDefault()}
+              onSubmit={handleRegisterSubmit}
             >
+              {regError && (
+                <p
+                  className="form-error"
+                  role="alert"
+                  style={{ marginBottom: '16px' }}
+                >
+                  {regError}
+                </p>
+              )}
+
               <section className="form-section">
                 <h3 className="form-section-title">
                   <svg className="icon">
@@ -485,6 +620,10 @@ export default function AdminDashboard({ user, onLogout }) {
                         id="reg-first"
                         maxLength={30}
                         placeholder="e.g. Juan"
+                        value={regForm.firstName}
+                        onChange={(e) =>
+                          handleRegFieldChange('firstName', e.target.value)
+                        }
                       />
                     </div>
                     <p className="field-error" />
@@ -504,6 +643,10 @@ export default function AdminDashboard({ user, onLogout }) {
                         id="reg-middle"
                         maxLength={30}
                         placeholder="e.g. Santos"
+                        value={regForm.middleName}
+                        onChange={(e) =>
+                          handleRegFieldChange('middleName', e.target.value)
+                        }
                       />
                     </div>
                     <p className="field-error" />
@@ -521,6 +664,10 @@ export default function AdminDashboard({ user, onLogout }) {
                         id="reg-last"
                         maxLength={30}
                         placeholder="e.g. Dela Cruz"
+                        value={regForm.lastName}
+                        onChange={(e) =>
+                          handleRegFieldChange('lastName', e.target.value)
+                        }
                       />
                     </div>
                     <p className="field-error" />
@@ -536,6 +683,10 @@ export default function AdminDashboard({ user, onLogout }) {
                         className="input has-icon"
                         type="date"
                         id="reg-birthday"
+                        value={regForm.birthday}
+                        onChange={(e) =>
+                          handleRegFieldChange('birthday', e.target.value)
+                        }
                       />
                     </div>
                     <p className="field-error" />
@@ -554,6 +705,7 @@ export default function AdminDashboard({ user, onLogout }) {
                         readOnly
                         tabIndex={-1}
                         placeholder="Auto"
+                        value={regForm.age}
                       />
                     </div>
                     <p className="field-error" />
@@ -571,6 +723,10 @@ export default function AdminDashboard({ user, onLogout }) {
                         id="reg-address"
                         maxLength={120}
                         placeholder="e.g. 1234 Taft Ave, Malate, Manila"
+                        value={regForm.address}
+                        onChange={(e) =>
+                          handleRegFieldChange('address', e.target.value)
+                        }
                       />
                     </div>
                     <p className="field-error" />
@@ -598,6 +754,10 @@ export default function AdminDashboard({ user, onLogout }) {
                         id="reg-email"
                         maxLength={80}
                         placeholder="name@gmail.com"
+                        value={regForm.email}
+                        onChange={(e) =>
+                          handleRegFieldChange('email', e.target.value)
+                        }
                       />
                     </div>
                     <p className="field-error" />
@@ -616,6 +776,10 @@ export default function AdminDashboard({ user, onLogout }) {
                         inputMode="numeric"
                         maxLength={11}
                         placeholder="09XXXXXXXXX"
+                        value={regForm.mobile}
+                        onChange={(e) =>
+                          handleRegFieldChange('mobile', e.target.value)
+                        }
                       />
                     </div>
                     <p className="field-error" />
@@ -640,7 +804,10 @@ export default function AdminDashboard({ user, onLogout }) {
                       <select
                         className="select has-icon"
                         id="reg-role"
-                        defaultValue=""
+                        value={regForm.role}
+                        onChange={(e) =>
+                          handleRegFieldChange('role', e.target.value)
+                        }
                       >
                         <option value="" disabled>
                           Select Role
@@ -649,7 +816,6 @@ export default function AdminDashboard({ user, onLogout }) {
                         <option>Waiter</option>
                         <option>Cashier</option>
                         <option>Inventory Staff</option>
-                        <option>Owner</option>
                       </select>
                     </div>
                     <p className="field-error" />
@@ -668,6 +834,10 @@ export default function AdminDashboard({ user, onLogout }) {
                         maxLength={30}
                         placeholder="e.g. juan.delacruz"
                         autoCapitalize="off"
+                        value={regForm.username}
+                        onChange={(e) =>
+                          handleRegFieldChange('username', e.target.value)
+                        }
                       />
                     </div>
                     <p className="field-error" />
@@ -681,20 +851,28 @@ export default function AdminDashboard({ user, onLogout }) {
                       </svg>
                       <input
                         className="input has-icon"
-                        type="password"
+                        type={showPassword ? 'text' : 'password'}
                         id="reg-password"
                         maxLength={40}
                         placeholder="Create a password"
                         autoComplete="new-password"
+                        value={regForm.password}
+                        onChange={(e) =>
+                          handleRegFieldChange('password', e.target.value)
+                        }
                       />
                       <button
                         type="button"
                         className="password-toggle"
                         id="password-toggle"
-                        aria-label="Show password"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        onClick={() => setShowPassword((prev) => !prev)}
                       >
                         <svg className="icon">
-                          <use id="password-toggle-icon" href="#icon-eye" />
+                          <use
+                            id="password-toggle-icon"
+                            href={showPassword ? '#icon-eye-off' : '#icon-eye'}
+                          />
                         </svg>
                       </button>
                     </div>
@@ -715,15 +893,20 @@ export default function AdminDashboard({ user, onLogout }) {
                   type="button"
                   className="button button--outline"
                   id="register-cancel"
-                  onClick={() => setActiveView('staff')}
+                  disabled={submittingReg}
+                  onClick={handleCancelRegister}
                 >
                   Cancel
                 </button>
-                <button type="submit" className="button button--primary">
+                <button
+                  type="submit"
+                  className="button button--primary"
+                  disabled={submittingReg}
+                >
                   <svg className="icon">
                     <use href="#icon-user-plus" />
                   </svg>
-                  Register Account
+                  {submittingReg ? 'Registering...' : 'Register Account'}
                 </button>
               </div>
             </form>

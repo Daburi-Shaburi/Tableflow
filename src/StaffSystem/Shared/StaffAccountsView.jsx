@@ -1,0 +1,647 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+
+const INITIAL_REG_FORM = {
+  firstName: '',
+  middleName: '',
+  lastName: '',
+  birthday: '',
+  age: '',
+  address: '',
+  email: '',
+  mobile: '',
+  role: '',
+  username: '',
+  password: '',
+};
+
+function calculateAge(birthdayStr) {
+  if (!birthdayStr) return '';
+  const birth = new Date(`${birthdayStr}T00:00:00`);
+  if (Number.isNaN(birth.getTime())) return '';
+
+  const today = new Date();
+  let age = today.getFullYear() - birth.getFullYear();
+  const monthDiff = today.getMonth() - birth.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
+    age -= 1;
+  }
+  return age >= 0 ? String(age) : '';
+}
+
+function getFullName(acc) {
+  if (acc.full_name) return acc.full_name;
+  return (
+    [acc.first_name, acc.middle_name, acc.last_name].filter(Boolean).join(' ') ||
+    '—'
+  );
+}
+
+function getMobileNumber(acc) {
+  return (
+    acc.mobile_number ||
+    acc.contact_number ||
+    acc.phone_number ||
+    acc.mobile ||
+    acc.phone ||
+    '—'
+  );
+}
+
+function getEmail(acc) {
+  return acc.email || acc.email_address || '—';
+}
+
+export default function StaffAccountsView({
+  user,
+  isVisible = true,
+  activeSubView,
+  onChangeSubView,
+}) {
+  const actorRole = String(user?.role || '').trim();
+  const isOwner = actorRole.toLowerCase() === 'owner';
+
+  const [internalView, setInternalView] = useState('staff'); // 'staff' | 'register'
+  const currentView = activeSubView || internalView;
+  const setView = onChangeSubView || setInternalView;
+
+  const [accounts, setAccounts] = useState([]);
+  const [loadingAccounts, setLoadingAccounts] = useState(true);
+  const [accountsError, setAccountsError] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
+
+  const [regForm, setRegForm] = useState(INITIAL_REG_FORM);
+  const [showPassword, setShowPassword] = useState(false);
+  const [regError, setRegError] = useState('');
+  const [regSuccess, setRegSuccess] = useState('');
+  const [submittingReg, setSubmittingReg] = useState(false);
+
+  async function fetchAccountsList({ showSpinner = true } = {}) {
+    if (showSpinner) setLoadingAccounts(true);
+    setAccountsError('');
+    try {
+      const res = await fetch('/api/admin/accounts', { cache: 'no-store' });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setAccountsError(data.message || 'Failed to load staff accounts.');
+        setAccounts([]);
+        return;
+      }
+
+      setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
+    } catch {
+      setAccountsError('Unable to reach server for staff accounts.');
+    } finally {
+      if (showSpinner) setLoadingAccounts(false);
+    }
+  }
+
+  useEffect(() => {
+    if (isVisible) {
+      fetchAccountsList({ showSpinner: true });
+    }
+  }, [isVisible]);
+
+  const filteredAccounts = useMemo(() => {
+    if (roleFilter === 'all') return accounts;
+    return accounts.filter(
+      (acc) =>
+        String(acc.role || '').trim().toLowerCase() === roleFilter.toLowerCase()
+    );
+  }, [accounts, roleFilter]);
+
+  function handleRegFieldChange(field, value) {
+    setRegError('');
+    setRegSuccess('');
+    setRegForm((prev) => {
+      const updated = { ...prev, [field]: value };
+      if (field === 'birthday') {
+        updated.age = calculateAge(value);
+      }
+      return updated;
+    });
+  }
+
+  function handleCancelRegister() {
+    setRegError('');
+    setShowPassword(false);
+    setRegForm(INITIAL_REG_FORM);
+    setView('staff');
+  }
+
+  async function handleRegisterSubmit(e) {
+    e.preventDefault();
+    setRegError('');
+    setRegSuccess('');
+
+    const firstName = regForm.firstName.trim();
+    const lastName = regForm.lastName.trim();
+    const role = regForm.role.trim();
+    const username = regForm.username.trim();
+    const password = regForm.password;
+
+    if (!firstName || !lastName || !role || !username || !password) {
+      setRegError(
+        'Please complete First Name, Last Name, Role, Username, and Password.'
+      );
+      return;
+    }
+
+    setSubmittingReg(true);
+    try {
+      const res = await fetch('/api/admin/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          firstName,
+          middleName: regForm.middleName.trim(),
+          lastName,
+          birthday: regForm.birthday,
+          address: regForm.address.trim(),
+          email: regForm.email.trim(),
+          mobile: regForm.mobile.trim(),
+          role,
+          username,
+          password,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setRegError(data.message || 'Unable to register employee account.');
+        return;
+      }
+
+      setRegForm(INITIAL_REG_FORM);
+      setShowPassword(false);
+      setRegSuccess(data.message || 'Staff account created successfully.');
+      await fetchAccountsList({ showSpinner: false });
+      setView('staff');
+    } catch {
+      setRegError('Network error while creating employee account.');
+    } finally {
+      setSubmittingReg(false);
+    }
+  }
+
+  if (!isVisible) return null;
+
+  return (
+    <>
+      {/* MANAGE STAFF ACCOUNTS VIEW */}
+      <div id="view-staff" hidden={currentView !== 'staff'}>
+        <div className="page-head">
+          <span className="page-icon">
+            <svg className="icon">
+              <use href="#icon-users" />
+            </svg>
+          </span>
+          <div>
+            <h2>Manage Staff Accounts</h2>
+            <p>View, edit roles, and remove restaurant staff accounts.</p>
+          </div>
+          <div className="page-head-actions">
+            <label className="filter" htmlFor="role-filter">
+              <svg className="icon">
+                <use href="#icon-filter" />
+              </svg>
+              <span>Filter by Role</span>
+            </label>
+            <select
+              className="select select--filter"
+              id="role-filter"
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+            >
+              <option value="all">All Roles</option>
+              <option value="Front Desk">Front Desk</option>
+              <option value="Waiter">Waiter</option>
+              <option value="Cashier">Cashier</option>
+              <option value="Inventory Staff">Inventory Staff</option>
+              <option value="Owner">Owner</option>
+              <option value="Admin">Admin</option>
+            </select>
+          </div>
+        </div>
+
+        <section className="panel panel--flush">
+          {regSuccess && (
+            <p
+              className="form-success"
+              role="status"
+              style={{ margin: '12px 16px' }}
+            >
+              {regSuccess}
+            </p>
+          )}
+          {accountsError && (
+            <p
+              className="form-error"
+              role="alert"
+              style={{ margin: '12px 16px' }}
+            >
+              {accountsError}
+            </p>
+          )}
+          <div className="table-wrap">
+            <table className="staff-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Mobile Number</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th className="col-actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="staff-body">
+                {loadingAccounts ? (
+                  <tr>
+                    <td colSpan={5}>Loading accounts...</td>
+                  </tr>
+                ) : filteredAccounts.length === 0 ? (
+                  <tr>
+                    <td colSpan={5}>No accounts found.</td>
+                  </tr>
+                ) : (
+                  filteredAccounts.map((acc, index) => (
+                    <tr key={acc.user_id ?? acc.account_id ?? acc.id ?? index}>
+                      <td>{getFullName(acc)}</td>
+                      <td>{getMobileNumber(acc)}</td>
+                      <td>{getEmail(acc)}</td>
+                      <td>{acc.role || '—'}</td>
+                      <td className="col-actions" />
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="table-foot">
+            <span className="pill" id="staff-count-pill">
+              {loadingAccounts
+                ? 'Loading...'
+                : `${filteredAccounts.length} ${
+                    filteredAccounts.length === 1 ? 'account' : 'accounts'
+                  }`}
+            </span>
+            <button
+              type="button"
+              className="button button--primary button--small"
+              id="go-register"
+              onClick={() => {
+                setRegError('');
+                setRegSuccess('');
+                setView('register');
+              }}
+            >
+              <svg className="icon">
+                <use href="#icon-user-plus" />
+              </svg>
+              New account
+            </button>
+          </div>
+        </section>
+      </div>
+
+      {/* REGISTER ACCOUNT VIEW (Policy #4: Admin & Owner removed from creation) */}
+      <div id="view-register" hidden={currentView !== 'register'}>
+        <div className="page-head">
+          <span className="page-icon">
+            <svg className="icon">
+              <use href="#icon-user-plus" />
+            </svg>
+          </span>
+          <div>
+            <h2>New Employee Account</h2>
+            <p>Create a login for a restaurant staff member.</p>
+          </div>
+        </div>
+
+        <section className="panel">
+          <form
+            id="register-form"
+            noValidate
+            autoComplete="off"
+            onSubmit={handleRegisterSubmit}
+          >
+            {regError && (
+              <p
+                className="form-error"
+                role="alert"
+                style={{ marginBottom: '16px' }}
+              >
+                {regError}
+              </p>
+            )}
+
+            <section className="form-section">
+              <h3 className="form-section-title">
+                <svg className="icon">
+                  <use href="#icon-idcard" />
+                </svg>
+                Personal Information
+              </h3>
+              <div className="form-grid">
+                <div className="field field--third" data-field="firstName">
+                  <label htmlFor="reg-first">First Name</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-user" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type="text"
+                      id="reg-first"
+                      maxLength={30}
+                      placeholder="e.g. Juan"
+                      value={regForm.firstName}
+                      onChange={(e) =>
+                        handleRegFieldChange('firstName', e.target.value)
+                      }
+                    />
+                  </div>
+                  <p className="field-error" />
+                </div>
+
+                <div className="field field--third" data-field="middleName">
+                  <label htmlFor="reg-middle">
+                    Middle Name <span className="label-hint">(optional)</span>
+                  </label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-user" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type="text"
+                      id="reg-middle"
+                      maxLength={30}
+                      placeholder="e.g. Santos"
+                      value={regForm.middleName}
+                      onChange={(e) =>
+                        handleRegFieldChange('middleName', e.target.value)
+                      }
+                    />
+                  </div>
+                  <p className="field-error" />
+                </div>
+
+                <div className="field field--third" data-field="lastName">
+                  <label htmlFor="reg-last">Last Name</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-user" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type="text"
+                      id="reg-last"
+                      maxLength={30}
+                      placeholder="e.g. Dela Cruz"
+                      value={regForm.lastName}
+                      onChange={(e) =>
+                        handleRegFieldChange('lastName', e.target.value)
+                      }
+                    />
+                  </div>
+                  <p className="field-error" />
+                </div>
+
+                <div className="field field--third" data-field="birthday">
+                  <label htmlFor="reg-birthday">Birthday</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-calendar" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type="date"
+                      id="reg-birthday"
+                      value={regForm.birthday}
+                      onChange={(e) =>
+                        handleRegFieldChange('birthday', e.target.value)
+                      }
+                    />
+                  </div>
+                  <p className="field-error" />
+                </div>
+
+                <div className="field field--sixth" data-field="age">
+                  <label htmlFor="reg-age">Age</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-hash" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type="text"
+                      id="reg-age"
+                      readOnly
+                      tabIndex={-1}
+                      placeholder="Auto"
+                      value={regForm.age}
+                    />
+                  </div>
+                  <p className="field-error" />
+                </div>
+
+                <div className="field field--half" data-field="address">
+                  <label htmlFor="reg-address">Address</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-pin" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type="text"
+                      id="reg-address"
+                      maxLength={120}
+                      placeholder="e.g. 1234 Taft Ave, Malate, Manila"
+                      value={regForm.address}
+                      onChange={(e) =>
+                        handleRegFieldChange('address', e.target.value)
+                      }
+                    />
+                  </div>
+                  <p className="field-error" />
+                </div>
+              </div>
+            </section>
+
+            <section className="form-section">
+              <h3 className="form-section-title">
+                <svg className="icon">
+                  <use href="#icon-contacts" />
+                </svg>
+                Contact Details
+              </h3>
+              <div className="form-grid">
+                <div className="field field--half" data-field="email">
+                  <label htmlFor="reg-email">Email Address</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-mail" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type="email"
+                      id="reg-email"
+                      maxLength={80}
+                      placeholder="name@gmail.com"
+                      value={regForm.email}
+                      onChange={(e) =>
+                        handleRegFieldChange('email', e.target.value)
+                      }
+                    />
+                  </div>
+                  <p className="field-error" />
+                </div>
+
+                <div className="field field--half" data-field="mobile">
+                  <label htmlFor="reg-mobile">Mobile Phone</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-phone" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type="tel"
+                      id="reg-mobile"
+                      inputMode="numeric"
+                      maxLength={11}
+                      placeholder="09XXXXXXXXX"
+                      value={regForm.mobile}
+                      onChange={(e) =>
+                        handleRegFieldChange('mobile', e.target.value)
+                      }
+                    />
+                  </div>
+                  <p className="field-error" />
+                </div>
+              </div>
+            </section>
+
+            <section className="form-section">
+              <h3 className="form-section-title">
+                <svg className="icon">
+                  <use href="#icon-key" />
+                </svg>
+                Account Access &amp; Security
+              </h3>
+              <div className="form-grid">
+                <div className="field field--third" data-field="role">
+                  <label htmlFor="reg-role">Role</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-shield" />
+                    </svg>
+                    <select
+                      className="select has-icon"
+                      id="reg-role"
+                      value={regForm.role}
+                      onChange={(e) =>
+                        handleRegFieldChange('role', e.target.value)
+                      }
+                    >
+                      <option value="" disabled>
+                        Select Role
+                      </option>
+                      <option value="Front Desk">Front Desk</option>
+                      <option value="Waiter">Waiter</option>
+                      <option value="Cashier">Cashier</option>
+                      <option value="Inventory Staff">Inventory Staff</option>
+                    </select>
+                  </div>
+                  <p className="field-error" />
+                </div>
+
+                <div className="field field--third" data-field="username">
+                  <label htmlFor="reg-username">Username</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-at" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type="text"
+                      id="reg-username"
+                      maxLength={30}
+                      placeholder="e.g. juan.delacruz"
+                      autoCapitalize="off"
+                      value={regForm.username}
+                      onChange={(e) =>
+                        handleRegFieldChange('username', e.target.value)
+                      }
+                    />
+                  </div>
+                  <p className="field-error" />
+                </div>
+
+                <div className="field field--third" data-field="password">
+                  <label htmlFor="reg-password">Password</label>
+                  <div className="input-wrap password-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-lock" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type={showPassword ? 'text' : 'password'}
+                      id="reg-password"
+                      maxLength={40}
+                      placeholder="Create a password"
+                      autoComplete="new-password"
+                      value={regForm.password}
+                      onChange={(e) =>
+                        handleRegFieldChange('password', e.target.value)
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="password-toggle"
+                      id="password-toggle"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      onClick={() => setShowPassword((prev) => !prev)}
+                    >
+                      <svg className="icon">
+                        <use
+                          id="password-toggle-icon"
+                          href={showPassword ? '#icon-eye-off' : '#icon-eye'}
+                        />
+                      </svg>
+                    </button>
+                  </div>
+                  <p className="field-error" />
+                </div>
+              </div>
+            </section>
+
+            <div className="form-actions">
+              <button
+                type="button"
+                className="button button--outline"
+                id="register-cancel"
+                disabled={submittingReg}
+                onClick={handleCancelRegister}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="button button--primary"
+                disabled={submittingReg}
+              >
+                <svg className="icon">
+                  <use href="#icon-user-plus" />
+                </svg>
+                {submittingReg ? 'Registering...' : 'Register Account'}
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </>
+  );
+}

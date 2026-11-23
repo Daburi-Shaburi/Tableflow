@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import '../../style/frontdesk.css';
 import '../../style/owner.css';
 import '../../style/owner-responsive.css';
+import StaffAccountsView from '../../StaffSystem/Shared/StaffAccountsView.jsx';
 
 import IconSprite from './components/IconSprite';
 import OwnerTopbar from './components/OwnerTopbar';
@@ -24,7 +24,11 @@ export default function OwnerDashboard({ user, onLogout }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
 
-  const userName = user?.full_name || user?.name || user?.username || 'Cyrus';
+  const userName = user?.full_name || user?.name || user?.username || 'Owner';
+  const ownerUser = {
+    ...(user || {}),
+    role: user?.role || 'Owner',
+  };
 
   return (
     <div className="fd-page owner-page">
@@ -58,6 +62,7 @@ export default function OwnerDashboard({ user, onLogout }) {
         <MenuManagementView isVisible={activeView === 'menu'} />
         <TableConfigView isVisible={activeView === 'tables'} />
         <BackupRestoreView isVisible={activeView === 'backup'} />
+        <StaffAccountsView user={ownerUser} isVisible={activeView === 'staff'} />
       </main>
 
       <LogoutModal

@@ -7,6 +7,7 @@ const NAV_ITEMS = [
   { id: 'menu', label: 'Menu Management', icon: '#icon-utensils' },
   { id: 'tables', label: 'Table Configuration', icon: '#icon-table' },
   { id: 'backup', label: 'Backup and Restore', icon: '#icon-database' },
+  { id: 'staff', label: 'Manage Staff Accounts', icon: '#icon-users' },
 ];
 
 export default function OwnerDrawer({
