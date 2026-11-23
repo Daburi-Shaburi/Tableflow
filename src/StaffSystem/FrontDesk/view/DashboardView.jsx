@@ -3,7 +3,9 @@ import Panel from '../components/Panel';
 import SeeAllButton from '../components/SeeAllButton';
 import StatCard from '../components/StatCard';
 
-export default function DashboardView({ hidden, onNavigate }) {
+export default function DashboardView({ hidden, onNavigate, queue = [] }) {
+  const nextUp = queue.slice(0, 5);
+
   return (
     <div id="view-dashboard" hidden={hidden}>
       <PageHead
@@ -13,33 +15,11 @@ export default function DashboardView({ hidden, onNavigate }) {
       />
 
       <div className="stat-grid">
-        <StatCard icon="users" label="Waiting Groups" valueId="stat-waiting" />
-        <StatCard
-          icon="check"
-          label="Available Tables"
-          valueId="stat-available"
-          iconModifier="available"
-        />
-        <StatCard
-          icon="table"
-          label="Occupied Tables"
-          valueId="stat-occupied"
-          iconModifier="occupied"
-        />
-        <StatCard
-          icon="hourglass"
-          label="Almost Out of Time"
-          valueId="stat-warning"
-          cardModifier="warning"
-          iconModifier="warning"
-        />
-        <StatCard
-          icon="alert"
-          label="Time is Up"
-          valueId="stat-expired"
-          cardModifier="danger"
-          iconModifier="danger"
-        />
+        <StatCard icon="users" label="Waiting Groups" valueId="stat-waiting" value={queue.length} />
+        <StatCard icon="check" label="Available Tables" valueId="stat-available" iconModifier="available" />
+        <StatCard icon="table" label="Occupied Tables" valueId="stat-occupied" iconModifier="occupied" />
+        <StatCard icon="hourglass" label="Almost Out of Time" valueId="stat-warning" cardModifier="warning" iconModifier="warning" />
+        <StatCard icon="alert" label="Time is Up" valueId="stat-expired" cardModifier="danger" iconModifier="danger" />
       </div>
 
       <div className="two-column">
@@ -48,7 +28,21 @@ export default function DashboardView({ hidden, onNavigate }) {
           title="Next in queue"
           headerRight={<SeeAllButton onClick={() => onNavigate('queues')} />}
         >
-          <div id="dashboard-queue" />
+          {nextUp.length === 0 ? (
+            <p>No one is waiting.</p>
+          ) : (
+            <ul className="next-list">
+              {nextUp.map((q) => (
+                <li key={q.queue_id} className="next-list__item">
+                  <strong>{q.queue_number}</strong>
+                  <span>{q.pax} pax</span>
+                  <span>
+                    {new Date(q.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </Panel>
 
         <Panel

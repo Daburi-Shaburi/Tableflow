@@ -379,3 +379,66 @@ button.table-tile:disabled { opacity: 0.45; cursor: not-allowed; }
 .assign-summary--warn .assign-summary-note { color: var(--warning); font-weight: 600; }
 .timer-group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 0.82rem; font-weight: 600; color: var(--brand); }
 .timer-group .icon { width: 16px; height: 16px; }
+/* ---- Next in queue list ---- */
+.next-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.next-list__item {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 16px;
+  align-items: center;
+  padding: 10px 4px;
+  border-bottom: 1px solid #eadfd3;
+}
+
+.next-list__item:last-child {
+  border-bottom: none;
+}
+
+.next-list__item strong {
+  font-size: 1.1rem;
+  color: #5a1a17;
+}
+
+.next-list__item span {
+  color: #6b5d55;
+}
+
+/* ---- Waiting queue buttons ---- */
+.queue-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.queue-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 8px;
+  background: #fffdf9;
+  border: 2px solid #5a1a17;
+  border-radius: 12px;
+  color: #5a1a17;
+  cursor: pointer;
+  font: inherit;
+}
+
+.queue-btn:hover {
+  background: #f6e9dc;
+}
+
+.queue-btn__number {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.queue-btn__pax {
+  font-size: 0.85rem;
+}

@@ -9,11 +9,16 @@ import DashboardView from '../view/DashboardView';
 import QueuesView from '../view/QueuesView';
 import TimersView from '../view/TimersView';
 import Modals from '../components/Modals';
+import useWaitingQueue from '../hooks/useWaitingQueue';
 
 export default function FrontDeskDashboard({ onLogout }) {
+  console.log('[queue] FrontDeskDashboard NEW version loaded');
   const [activeView, setActiveView] = useState('dashboard'); // 'dashboard' | 'queues' | 'timers'
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // null | 'queue-info' | 'assign' | 'confirm-assign' | 'confirm' | 'remove'
+  const [selectedQueue, setSelectedQueue] = useState(null);
+
+  const { queue, loading, error, refresh } = useWaitingQueue();
 
   const navigate = (view) => {
     setActiveView(view);
@@ -23,6 +28,11 @@ export default function FrontDeskDashboard({ onLogout }) {
   const logout = () => {
     setDrawerOpen(false);
     if (onLogout) onLogout();
+  };
+
+  const handleSelectQueue = (q) => {
+    setSelectedQueue(q);
+    setActiveModal('queue-info');
   };
 
   return (
@@ -40,12 +50,27 @@ export default function FrontDeskDashboard({ onLogout }) {
       />
 
       <main className="content">
-        <DashboardView hidden={activeView !== 'dashboard'} onNavigate={setActiveView} />
-        <QueuesView hidden={activeView !== 'queues'} />
+        <DashboardView
+          hidden={activeView !== 'dashboard'}
+          onNavigate={setActiveView}
+          queue={queue}
+        />
+        <QueuesView
+          hidden={activeView !== 'queues'}
+          queue={queue}
+          loading={loading}
+          error={error}
+          onSelectQueue={handleSelectQueue}
+        />
         <TimersView hidden={activeView !== 'timers'} />
       </main>
 
-      <Modals activeModal={activeModal} setActiveModal={setActiveModal} />
+      <Modals
+        activeModal={activeModal}
+        setActiveModal={setActiveModal}
+        selectedQueue={selectedQueue}
+        onQueueChanged={refresh}
+      />
 
       <div className="toast-stack" id="toast-stack" aria-live="polite" />
     </div>

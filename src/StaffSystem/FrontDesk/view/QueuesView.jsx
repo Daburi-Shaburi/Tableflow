@@ -2,7 +2,7 @@ import PageHead from '../components/PageHead';
 import Panel from '../components/Panel';
 import Legend from '../components/Legend';
 
-export default function QueuesView({ hidden }) {
+export default function QueuesView({ hidden, queue = [], loading = false, error = null, onSelectQueue }) {
   return (
     <div id="view-queues" hidden={hidden}>
       <PageHead
@@ -15,13 +15,25 @@ export default function QueuesView({ hidden }) {
         <Panel
           icon="users"
           title="Waiting queue"
-          headerRight={
-            <span className="pill" id="queue-count-pill">
-              0 waiting
-            </span>
-          }
+          headerRight={<span className="pill">{queue.length} waiting</span>}
         >
-          <div className="queue-grid" id="queue-grid" />
+          {error && <p style={{ color: 'crimson' }}>Error: {error}</p>}
+          {loading && <p>Loading…</p>}
+          {!loading && !error && queue.length === 0 && <p>No one is waiting.</p>}
+
+          <div className="queue-grid">
+            {queue.map((q) => (
+              <button
+                key={q.queue_id}
+                type="button"
+                className="queue-btn"
+                onClick={() => onSelectQueue && onSelectQueue(q)}
+              >
+                <span className="queue-btn__number">{q.queue_number}</span>
+                <span className="queue-btn__pax">{q.pax} pax</span>
+              </button>
+            ))}
+          </div>
         </Panel>
 
         <Panel

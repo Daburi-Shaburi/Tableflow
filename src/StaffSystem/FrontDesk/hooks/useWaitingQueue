@@ -1,0 +1,62 @@
+import { useCallback, useEffect, useState } from 'react';
+// ADJUST THIS PATH to wherever your supabase client lives (the kiosk uses lib/supabase/client)
+import { supabase } from '../lib/supabase/client';
+
+function startOfToday() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.toISOString();
+}
+
+export default function useWaitingQueue() {
+  const [queue, setQueue] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const refresh = useCallback(async () => {
+  console.log('[queue] Supabase URL:', process.env.NEXT_PUBLIC_SUPABASE_URL);
+
+  const { data, error } = await supabase
+    .from('tbl_queue')
+    .select('queue_id, queue_number, status, pax, created_at, assigned_table_id')
+    .eq('status', 'waiting')
+    .gte('created_at', startOfToday())
+    .order('created_at', { ascending: true });
+
+  console.log('[queue] rows:', data, 'error:', error);
+
+
+    if (error) {
+      console.error('Queue load error:', error);
+      setError(error.message);
+    } else {
+      setError(null);
+      setQueue(data || []);
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    refresh();
+
+    // Live updates whenever tbl_queue changes
+    const channel = supabase
+      .channel('tbl_queue-changes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tbl_queue' },
+        () => refresh()
+      )
+      .subscribe();
+
+    // Safety net if the realtime connection drops
+    const poll = setInterval(refresh, 15000);
+
+    return () => {
+      supabase.removeChannel(channel);
+      clearInterval(poll);
+    };
+  }, [refresh]);
+
+  return { queue, loading, error, refresh };
+}

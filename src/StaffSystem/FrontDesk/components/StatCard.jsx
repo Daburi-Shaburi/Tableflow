@@ -1,7 +1,6 @@
 import Icon from './Icon';
 
-// cardModifier / iconModifier: 'available' | 'occupied' | 'warning' | 'danger' | undefined
-export default function StatCard({ icon, label, valueId, cardModifier, iconModifier }) {
+export default function StatCard({ icon, label, valueId, value = 0, cardModifier, iconModifier }) {
   return (
     <div className={`stat-card ${cardModifier ? `stat-card--${cardModifier}` : ''}`.trim()}>
       <span className={`stat-icon ${iconModifier ? `stat-icon--${iconModifier}` : ''}`.trim()}>
@@ -10,7 +9,7 @@ export default function StatCard({ icon, label, valueId, cardModifier, iconModif
       <div>
         <p className="stat-label">{label}</p>
         <p className="stat-number" id={valueId}>
-          0
+          {value}
         </p>
       </div>
     </div>
