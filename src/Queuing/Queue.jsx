@@ -3,15 +3,29 @@ import './style.css';
 import './responsive.css';
 import ConfirmStep from './ConfirmStep';
 import QueueNumberStep from './QueueNumberStep';
+import { createQueueTicket } from '../lib/queueService';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', null, '0', 'backspace'];
 
 export default function Queue() {
   const [digits, setDigits] = useState('');
   const [step, setStep] = useState('entry'); // 'entry' | 'confirm' | 'number'
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [toastMessage, setToastMessage] = useState(null);
+  const [ticketData, setTicketData] = useState({
+    queueNumber: 'A-000',
+    waitTime: '-- min',
+  });
+
+  function showToast(message, duration = 4000) {
+    setToastMessage(message);
+    setTimeout(() => {
+      setToastMessage(null);
+    }, duration);
+  }
 
   function handleKeyPress(key) {
-    if (key === null) return;
+    if (key === null || isSubmitting) return;
 
     if (key === 'backspace') {
       setDigits((prev) => prev.slice(0, -1));
@@ -24,31 +38,63 @@ export default function Queue() {
   }
 
   function handleGenerateClick() {
-    if (!digits || Number(digits) <= 0) return;
+    if (!digits || Number(digits) <= 0) {
+      showToast('Please enter the number of diners.');
+      return;
+    }
     setStep('confirm');
   }
 
-  function handleConfirmPax() {
-    setStep('number');
+  async function handleConfirmPax() {
+    if (isSubmitting) return;
+
+    setIsSubmitting(true);
+    setToastMessage(null);
+
+    try {
+      // 1. Checks Supabase connection to tbl_queue
+      // 2. Generates 24-hour reset queue number
+      // 3. Inputs queue_id and queue_number into tbl_queue
+      const ticket = await createQueueTicket({ pax: digits });
+
+      setTicketData({
+        queueNumber: ticket.queue_number,
+        waitTime: ticket.waitTime,
+      });
+
+      setStep('number');
+    } catch (err) {
+      console.error('Queue generation error:', err);
+      showToast(err.message || 'Error connecting to queue database. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   if (step === 'confirm') {
     return (
-      <ConfirmStep
-        paxCount={digits}
-        onCancel={() => setStep('entry')}
-        onConfirm={handleConfirmPax}
-      />
+      <>
+        <ConfirmStep
+          paxCount={digits}
+          isLoading={isSubmitting}
+          onCancel={() => {
+            if (!isSubmitting) setStep('entry');
+          }}
+          onConfirm={handleConfirmPax}
+        />
+        {toastMessage && <div className="toast toast--visible">{toastMessage}</div>}
+      </>
     );
   }
 
   if (step === 'number') {
     return (
       <QueueNumberStep
-        queueNumber="A-001"
-        waitTime="10 min"
+        queueNumber={ticketData.queueNumber}
+        waitTime={ticketData.waitTime}
         onFinished={() => {
           setDigits('');
+          setTicketData({ queueNumber: 'A-000', waitTime: '-- min' });
           setStep('entry');
         }}
       />
@@ -73,7 +119,7 @@ export default function Queue() {
 
         <div className="keypad-wrapper">
           <div className="keypad-display" aria-live="polite">
-            {digits}
+            {digits || '0'}
           </div>
 
           <div className="keypad-grid">
@@ -90,6 +136,7 @@ export default function Queue() {
                     className="keypad-button"
                     aria-label="Delete last digit"
                     onClick={() => handleKeyPress('backspace')}
+                    disabled={isSubmitting}
                   >
                     <svg
                       viewBox="0 0 24 24"
@@ -112,6 +159,7 @@ export default function Queue() {
                   type="button"
                   className="keypad-button"
                   onClick={() => handleKeyPress(key)}
+                  disabled={isSubmitting}
                 >
                   {key}
                 </button>
@@ -124,6 +172,7 @@ export default function Queue() {
               type="button"
               className="button button--primary"
               onClick={handleGenerateClick}
+              disabled={isSubmitting}
             >
               Generate Queue Number
             </button>
@@ -131,7 +180,7 @@ export default function Queue() {
         </div>
       </main>
 
-      <div className="toast" />
+      {toastMessage && <div className="toast toast--visible">{toastMessage}</div>}
     </>
   );
 }

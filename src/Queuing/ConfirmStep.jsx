@@ -1,4 +1,4 @@
-export default function ConfirmStep({ paxCount, onCancel, onConfirm }) {
+export default function ConfirmStep({ paxCount, onCancel, onConfirm, isLoading = false }) {
   const labelText = Number(paxCount) === 1 ? 'person' : 'people';
 
   return (
@@ -27,11 +27,21 @@ export default function ConfirmStep({ paxCount, onCancel, onConfirm }) {
         </section>
 
         <div className="button-row">
-          <button type="button" className="button button--outline" onClick={onCancel}>
+          <button
+            type="button"
+            className="button button--outline"
+            onClick={onCancel}
+            disabled={isLoading}
+          >
             Cancel
           </button>
-          <button type="button" className="button button--primary" onClick={onConfirm}>
-            Confirm
+          <button
+            type="button"
+            className="button button--primary"
+            onClick={onConfirm}
+            disabled={isLoading}
+          >
+            {isLoading ? 'Generating Queue...' : 'Confirm'}
           </button>
         </div>
       </main>

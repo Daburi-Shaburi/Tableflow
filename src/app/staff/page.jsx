@@ -4,7 +4,7 @@ import { useState } from 'react';
 import LoginView from '../../StaffSystem/LoginView';
 import AdminDashboard from '../../StaffSystem/Admin/AdminDashboard';
 import WaiterDashboard from '../../StaffSystem/Waiter/WaiterDashboard';
-import FrontDeskDashboard from '../../StaffSystem/FrontDesk/FrontDeskDashboard';
+import FrontDeskDashboard from '../../StaffSystem/FrontDesk/view/FrontDeskDashboard';
 import OwnerDashboard from '../../StaffSystem/Owner/OwnerDashboard';
 import InventoryDashboard from '../../StaffSystem/InventoryStaff/InventoryDashboard';
 import CashierDashboard from '../../StaffSystem/Cashier/CashierDashboard';
