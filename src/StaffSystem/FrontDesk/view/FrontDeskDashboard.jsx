@@ -10,15 +10,21 @@ import QueuesView from '../view/QueuesView';
 import TimersView from '../view/TimersView';
 import Modals from '../components/Modals';
 import useWaitingQueue from '../hooks/useWaitingQueue';
+import useTables from '../hooks/useTables';
 
 export default function FrontDeskDashboard({ onLogout }) {
-  console.log('[queue] FrontDeskDashboard NEW version loaded');
   const [activeView, setActiveView] = useState('dashboard'); // 'dashboard' | 'queues' | 'timers'
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // null | 'queue-info' | 'assign' | 'confirm-assign' | 'confirm' | 'remove'
   const [selectedQueue, setSelectedQueue] = useState(null);
 
-  const { queue, loading, error, refresh } = useWaitingQueue();
+  const { queue, loading, error, refresh: refreshQueue } = useWaitingQueue();
+  const {
+    tables,
+    refresh: refreshTables,
+    markBilling,
+    releaseTable,
+  } = useTables();
 
   const navigate = (view) => {
     setActiveView(view);
@@ -54,6 +60,7 @@ export default function FrontDeskDashboard({ onLogout }) {
           hidden={activeView !== 'dashboard'}
           onNavigate={setActiveView}
           queue={queue}
+          tables={tables}
         />
         <QueuesView
           hidden={activeView !== 'queues'}
@@ -61,15 +68,24 @@ export default function FrontDeskDashboard({ onLogout }) {
           loading={loading}
           error={error}
           onSelectQueue={handleSelectQueue}
+          tables={tables}
         />
-        <TimersView hidden={activeView !== 'timers'} />
+        <TimersView
+          hidden={activeView !== 'timers'}
+          tables={tables}
+          onBilling={markBilling}
+          onRelease={releaseTable}
+        />
       </main>
 
       <Modals
         activeModal={activeModal}
         setActiveModal={setActiveModal}
         selectedQueue={selectedQueue}
-        onQueueChanged={refresh}
+        waitingQueue={queue}
+        tables={tables}
+        onQueueChanged={refreshQueue}
+        onTablesChanged={refreshTables}
       />
 
       <div className="toast-stack" id="toast-stack" aria-live="polite" />

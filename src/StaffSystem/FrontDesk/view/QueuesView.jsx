@@ -1,8 +1,19 @@
 import PageHead from '../components/PageHead';
 import Panel from '../components/Panel';
 import Legend from '../components/Legend';
+import TableCard from '../components/TableCard';
+import { summarizeTables } from '../hooks/useTables';
 
-export default function QueuesView({ hidden, queue = [], loading = false, error = null, onSelectQueue }) {
+export default function QueuesView({
+  hidden,
+  queue = [],
+  loading = false,
+  error = null,
+  onSelectQueue,
+  tables = [],
+}) {
+  const { available } = summarizeTables(tables);
+
   return (
     <div id="view-queues" hidden={hidden}>
       <PageHead
@@ -39,14 +50,14 @@ export default function QueuesView({ hidden, queue = [], loading = false, error 
         <Panel
           icon="table"
           title="Table status"
-          headerRight={
-            <span className="pill" id="table-count-pill">
-              0 available
-            </span>
-          }
+          headerRight={<span className="pill">{available} available</span>}
         >
           <Legend />
-          <div className="table-grid" id="table-grid" />
+          <div className="table-grid">
+            {tables.map((t) => (
+              <TableCard key={t.table_id} table={t} showTimer />
+            ))}
+          </div>
         </Panel>
       </div>
     </div>

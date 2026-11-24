@@ -442,3 +442,96 @@ button.table-tile:disabled { opacity: 0.45; cursor: not-allowed; }
 .queue-btn__pax {
   font-size: 0.85rem;
 }
+/* ===== Add to the BOTTOM of src/style/frontdesk.css ===== */
+
+.table-grid,
+.timer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.timer-grid {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+
+.table-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 10px;
+  border: 2px solid #2e8b57;
+  border-radius: 12px;
+  background: #eef8f1;
+  color: #3a2a24;
+  font: inherit;
+  text-align: center;
+}
+
+button.table-card {
+  cursor: pointer;
+}
+
+button.table-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.table-card__name {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.table-card__meta {
+  font-size: 0.85rem;
+  color: #6b5d55;
+}
+
+.table-card__timer {
+  font-size: 1.3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-card__state {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.table-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.table-card__actions .button {
+  font-size: 0.9rem;
+  padding: 6px 12px;
+}
+
+.table-card--occupied { border-color: #c0392b; background: #fbeeed; }
+.table-card--billing  { border-color: #b8860b; background: #fdf6e3; }
+.table-card--warning  { border-color: #e08a00; background: #fff3e0; }
+.table-card--expired  {
+  border-color: #8b0000;
+  background: #f8d7d7;
+  animation: table-pulse 1.4s ease-in-out infinite;
+}
+
+.table-card.is-selected {
+  outline: 4px solid #5a1a17;
+  outline-offset: 2px;
+}
+
+@keyframes table-pulse {
+  50% { box-shadow: 0 0 0 6px rgba(139, 0, 0, 0.25); }
+}
+
+.assign-summary {
+  margin: 16px 0;
+  text-align: center;
+}

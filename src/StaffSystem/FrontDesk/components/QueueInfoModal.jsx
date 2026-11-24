@@ -1,14 +1,22 @@
 import Icon from '../components/Icon';
 import ModalShell from './ModalShell';
 
-const INFO_ROWS = [
-  { icon: 'users', label: 'Group size', id: 'queue-info-pax', value: '2 people' },
-  { icon: 'clock', label: 'Joined at', id: 'queue-info-joined', value: '-' },
-  { icon: 'hourglass', label: 'Waiting time', id: 'queue-info-waiting', value: '-' },
-  { icon: 'list', label: 'Position in line', id: 'queue-info-position', value: '-' },
-];
+export default function QueueInfoModal({ hidden, queue, position, onClose, onRemove, onAssign }) {
+  const pax = queue?.pax;
+  const joined = queue?.created_at
+    ? new Date(queue.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : '-';
+  const waitingMin = queue?.created_at
+    ? Math.max(0, Math.floor((Date.now() - new Date(queue.created_at).getTime()) / 60000))
+    : null;
 
-export default function QueueInfoModal({ hidden, onClose, onRemove, onAssign }) {
+  const rows = [
+    { icon: 'users', label: 'Group size', value: pax ? `${pax} ${pax === 1 ? 'person' : 'people'}` : '-' },
+    { icon: 'clock', label: 'Joined at', value: joined },
+    { icon: 'hourglass', label: 'Waiting time', value: waitingMin === null ? '-' : `${waitingMin} min` },
+    { icon: 'list', label: 'Position in line', value: position > 0 ? `#${position}` : '-' },
+  ];
+
   return (
     <ModalShell
       id="modal-queue-info"
@@ -22,16 +30,16 @@ export default function QueueInfoModal({ hidden, onClose, onRemove, onAssign }) 
       </div>
       <p className="modal-kicker">Queue number</p>
       <h2 className="modal-title big-number" id="queue-info-title">
-        001
+        {queue?.queue_number ?? '-'}
       </h2>
       <dl className="info-list">
-        {INFO_ROWS.map(({ icon, label, id, value }) => (
-          <div key={id}>
+        {rows.map(({ icon, label, value }) => (
+          <div key={label}>
             <dt>
               <Icon name={icon} />
               {label}
             </dt>
-            <dd id={id}>{value}</dd>
+            <dd>{value}</dd>
           </div>
         ))}
       </dl>

@@ -1,7 +1,19 @@
 import Icon from '../components/Icon';
 import ModalShell from '../components/ModalShell';
 
-export default function ConfirmAssignModal({ hidden, onClose, onBack, onConfirm }) {
+export default function ConfirmAssignModal({
+  hidden,
+  queue,
+  tables = [],
+  selectedIds = [],
+  isLoading = false,
+  onClose,
+  onBack,
+  onConfirm,
+}) {
+  const selected = tables.filter((t) => selectedIds.includes(t.table_id));
+  const names = selected.map((t) => `Table ${t.table_number}`).join(', ');
+
   return (
     <ModalShell
       id="modal-confirm-assign"
@@ -17,7 +29,9 @@ export default function ConfirmAssignModal({ hidden, onClose, onBack, onConfirm 
         Confirm?
       </h2>
       <p className="modal-text" id="confirm-assign-text">
-        Details
+        {queue
+          ? `Seat ${queue.queue_number} (${queue.pax} ${queue.pax === 1 ? 'person' : 'people'}) at ${names}? A 2-hour dining timer starts now.`
+          : 'Details'}
       </p>
       <div className="modal-buttons">
         <button
@@ -25,6 +39,7 @@ export default function ConfirmAssignModal({ hidden, onClose, onBack, onConfirm 
           className="button button--outline"
           id="confirm-assign-back"
           onClick={onBack}
+          disabled={isLoading}
         >
           Back
         </button>
@@ -33,9 +48,10 @@ export default function ConfirmAssignModal({ hidden, onClose, onBack, onConfirm 
           className="button button--primary"
           id="confirm-assign-yes"
           onClick={onConfirm}
+          disabled={isLoading}
         >
           <Icon name="check" />
-          Confirm
+          {isLoading ? 'Seating…' : 'Confirm'}
         </button>
       </div>
     </ModalShell>

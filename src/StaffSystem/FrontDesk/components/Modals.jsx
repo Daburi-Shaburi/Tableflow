@@ -1,18 +1,41 @@
+import { useState } from 'react';
 import QueueInfoModal from './QueueInfoModal';
 import AssignModal from './AssignModal';
 import ConfirmAssignModal from './ConfirmAssignModal';
 import ConfirmModal from './ConfirmModal';
 import RemoveModal from './RemoveModal';
-// ADJUST THIS PATH to wherever your supabase client lives
 import { supabase } from '../lib/supabase/client';
 
 // Status given to a party that the front desk removes from the queue.
-// If your table only allows certain status values, change this to one of them.
+// If tbl_queue only allows certain status values, change this to one of them.
 const REMOVED_STATUS = 'cancelled';
 
 // activeModal: null | 'queue-info' | 'assign' | 'confirm-assign' | 'confirm' | 'remove'
-export default function Modals({ activeModal, setActiveModal, selectedQueue, onQueueChanged }) {
-  const close = () => setActiveModal(null);
+export default function Modals({
+  activeModal,
+  setActiveModal,
+  selectedQueue,
+  waitingQueue = [],
+  tables = [],
+  onQueueChanged,
+  onTablesChanged,
+}) {
+  const [selectedTableIds, setSelectedTableIds] = useState([]);
+  const [isSeating, setIsSeating] = useState(false);
+
+  const close = () => {
+    setSelectedTableIds([]);
+    setActiveModal(null);
+  };
+
+  const position = selectedQueue
+    ? waitingQueue.findIndex((q) => q.queue_id === selectedQueue.queue_id) + 1
+    : 0;
+
+  const toggleTable = (tableId) =>
+    setSelectedTableIds((prev) =>
+      prev.includes(tableId) ? prev.filter((id) => id !== tableId) : [...prev, tableId]
+    );
 
   async function handleRemove() {
     if (!selectedQueue) {
@@ -35,27 +58,60 @@ export default function Modals({ activeModal, setActiveModal, selectedQueue, onQ
     close();
   }
 
+  async function handleSeat() {
+    if (!selectedQueue || selectedTableIds.length === 0 || isSeating) return;
+
+    setIsSeating(true);
+    const { error } = await supabase.rpc('seat_party', {
+      p_queue_id: selectedQueue.queue_id,
+      p_table_ids: selectedTableIds,
+    });
+    setIsSeating(false);
+
+    if (error) {
+      console.error('Seat party failed:', error);
+      alert(`Could not seat ${selectedQueue.queue_number}: ${error.message}`);
+      if (onQueueChanged) onQueueChanged();
+      if (onTablesChanged) onTablesChanged();
+      return;
+    }
+
+    if (onQueueChanged) onQueueChanged();
+    if (onTablesChanged) onTablesChanged();
+    close();
+  }
+
   return (
     <div className="modal-overlay" id="modal-overlay" hidden={!activeModal}>
       <QueueInfoModal
         hidden={activeModal !== 'queue-info'}
         queue={selectedQueue}
+        position={position}
         onClose={close}
         onRemove={() => setActiveModal('remove')}
-        onAssign={() => setActiveModal('assign')}
+        onAssign={() => {
+          setSelectedTableIds([]);
+          setActiveModal('assign');
+        }}
       />
       <AssignModal
         hidden={activeModal !== 'assign'}
         queue={selectedQueue}
+        tables={tables}
+        selectedIds={selectedTableIds}
+        onToggle={toggleTable}
         onClose={close}
         onContinue={() => setActiveModal('confirm-assign')}
       />
       <ConfirmAssignModal
         hidden={activeModal !== 'confirm-assign'}
         queue={selectedQueue}
+        tables={tables}
+        selectedIds={selectedTableIds}
+        isLoading={isSeating}
         onClose={close}
         onBack={() => setActiveModal('assign')}
-        onConfirm={close}
+        onConfirm={handleSeat}
       />
       <ConfirmModal
         hidden={activeModal !== 'confirm'}
