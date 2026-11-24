@@ -41,7 +41,7 @@ export default class TableRepository {
 
     // 3. Resolve active session ID & billing-out ping when OCCUPIED; clear when AVAILABLE
     let currentSessionId = null;
-    let billingOutPing = false;
+    let billingOutPing = Boolean(row.billing_out_ping);
 
     if (status === TABLE_STATUS.AVAILABLE) {
       if (state.sessions[key] || state.billingPings[key]) {
@@ -259,6 +259,7 @@ export default class TableRepository {
       start_time: table.getStartTime(),
       is_active: table.isOccupied(),
       queue_id: table.getQueueId(),
+      billing_out_ping: table.hasBillingOutPing(),
     };
 
     let updateRes = await this.#supabase
