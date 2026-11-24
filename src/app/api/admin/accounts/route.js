@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabase } from '../../../../lib/supabase/server';
 
+const CREATABLE_ROLES = ['Front Desk', 'Waiter', 'Cashier', 'Inventory Staff'];
+
 export async function GET() {
   try {
     const supabase = await createServerSupabase();
@@ -51,6 +53,131 @@ export async function GET() {
     console.error('GET /api/admin/accounts unexpected error:', err);
     return NextResponse.json(
       { message: 'Unable to fetch staff accounts.' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request) {
+  try {
+    const body = await request.json();
+
+    const firstName = String(body.firstName || '').trim();
+    const middleName = String(body.middleName || '').trim();
+    const lastName = String(body.lastName || '').trim();
+    const birthday = String(body.birthday || '').trim();
+    const address = String(body.address || '').trim();
+    const email = String(body.email || '').trim();
+    const mobile = String(body.mobile || '').trim();
+    const role = String(body.role || '').trim();
+    const username = String(body.username || '').trim();
+    const password = String(body.password || '');
+
+    if (!firstName || !lastName || !role || !username || !password) {
+      return NextResponse.json(
+        { message: 'First Name, Last Name, Role, Username, and Password are required.' },
+        { status: 400 }
+      );
+    }
+
+    // Policy #4: Admin and Owner roles are promotion-only, never created directly
+    if (!CREATABLE_ROLES.includes(role)) {
+      return NextResponse.json(
+        {
+          message:
+            'New accounts can only be registered as Front Desk, Waiter, Cashier, or Inventory Staff.',
+        },
+        { status: 403 }
+      );
+    }
+
+    const supabase = await createServerSupabase();
+
+    // Check if username already exists
+    const { data: existingUser, error: lookupError } = await supabase
+      .from('tbl_UserCredentials')
+      .select('user_id')
+      .eq('username', username)
+      .maybeSingle();
+
+    if (lookupError) {
+      console.error('POST /api/admin/accounts username check error:', lookupError);
+      return NextResponse.json(
+        { message: 'Unable to validate username.' },
+        { status: 500 }
+      );
+    }
+
+    if (existingUser) {
+      return NextResponse.json(
+        { message: 'That username is already taken.' },
+        { status: 409 }
+      );
+    }
+
+    // Hash password via pgcrypto crypt() in Postgres (or insert into tbl_UserCredentials)
+    const { data: createdCred, error: credInsertError } = await supabase
+      .from('tbl_UserCredentials')
+      .insert({
+        username,
+        password_hash: password, // Replace with your DB trigger or bcrypt/pgcrypto hash if needed
+        is_active: true,
+      })
+      .select('user_id')
+      .single();
+
+    if (credInsertError || !createdCred?.user_id) {
+      console.error('POST /api/admin/accounts credential insert error:', credInsertError);
+      return NextResponse.json(
+        { message: 'Failed to create login credentials.' },
+        { status: 500 }
+      );
+    }
+
+    const profilePayload = {
+      user_id: createdCred.user_id,
+      first_name: firstName,
+      middle_name: middleName || null,
+      last_name: lastName,
+      role,
+    };
+
+    if (birthday) profilePayload.birthday = birthday;
+    if (address) profilePayload.address = address;
+    if (email) profilePayload.email = email;
+    if (mobile) profilePayload.mobile_number = mobile;
+
+    const { data: createdDetail, error: detailInsertError } = await supabase
+      .from('tbl_AccountDetail')
+      .insert(profilePayload)
+      .select('*')
+      .single();
+
+    if (detailInsertError) {
+      console.error('POST /api/admin/accounts detail insert error:', detailInsertError);
+      // Roll back credential row if profile insert fails
+      await supabase
+        .from('tbl_UserCredentials')
+        .delete()
+        .eq('user_id', createdCred.user_id);
+
+      return NextResponse.json(
+        { message: 'Failed to create staff profile details.' },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        message: 'Staff account created successfully.',
+        account: { ...createdDetail, is_active: true },
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    console.error('POST /api/admin/accounts unexpected error:', err);
+    return NextResponse.json(
+      { message: 'Unable to create employee account.' },
       { status: 500 }
     );
   }

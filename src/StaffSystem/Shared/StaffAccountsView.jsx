@@ -16,6 +16,11 @@ const INITIAL_REG_FORM = {
   password: '',
 };
 
+const INITIAL_EDIT_FORM = {
+  role: 'Front Desk',
+  actorPassword: '',
+};
+
 function calculateAge(birthdayStr) {
   if (!birthdayStr) return '';
   const birth = new Date(`${birthdayStr}T00:00:00`);
@@ -76,6 +81,11 @@ export default function StaffAccountsView({
   const [regError, setRegError] = useState('');
   const [regSuccess, setRegSuccess] = useState('');
   const [submittingReg, setSubmittingReg] = useState(false);
+
+  const [editingAccount, setEditingAccount] = useState(null);
+  const [editForm, setEditForm] = useState(INITIAL_EDIT_FORM);
+  const [editError, setEditError] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   async function fetchAccountsList({ showSpinner = true } = {}) {
     if (showSpinner) setLoadingAccounts(true);
@@ -168,9 +178,18 @@ export default function StaffAccountsView({
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
+
       if (!res.ok) {
-        setRegError(data.message || 'Unable to register employee account.');
+        setRegError(
+          data.message || `Unable to register employee account (HTTP ${res.status}).`
+        );
         return;
       }
 
@@ -183,6 +202,65 @@ export default function StaffAccountsView({
       setRegError('Network error while creating employee account.');
     } finally {
       setSubmittingReg(false);
+    }
+  }
+
+  function openEditModal(acc) {
+    setEditError('');
+    setEditingAccount(acc);
+    setEditForm({
+      role: acc.role || 'Front Desk',
+      actorPassword: '',
+    });
+  }
+
+  async function handleEditSubmit(e) {
+    e.preventDefault();
+    if (!editingAccount) return;
+    setEditError('');
+
+    if (!editForm.actorPassword) {
+      setEditError('Please enter your current password to confirm role changes.');
+      return;
+    }
+
+    const targetId = editingAccount.user_id ?? editingAccount.staff_id;
+    setSavingEdit(true);
+
+    try {
+      const res = await fetch(`/api/admin/accounts/${targetId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actorUserId: user?.user_id ?? user?.id,
+          actorRole,
+          actorPassword: editForm.actorPassword,
+          role: editForm.role,
+        }),
+      });
+
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
+
+      if (!res.ok) {
+        setEditError(
+          data.message || `Failed to update role (HTTP ${res.status}).`
+        );
+        return;
+      }
+
+      setEditingAccount(null);
+      setRegSuccess(data.message || 'Role updated successfully.');
+      await fetchAccountsList({ showSpinner: false });
+    } catch {
+      setEditError('Network error while saving role change.');
+    } finally {
+      setSavingEdit(false);
     }
   }
 
@@ -267,12 +345,26 @@ export default function StaffAccountsView({
                   </tr>
                 ) : (
                   filteredAccounts.map((acc, index) => (
-                    <tr key={acc.user_id ?? acc.account_id ?? acc.id ?? index}>
+                    <tr key={acc.staff_id ?? acc.user_id ?? index}>
                       <td>{getFullName(acc)}</td>
                       <td>{getMobileNumber(acc)}</td>
                       <td>{getEmail(acc)}</td>
                       <td>{acc.role || '—'}</td>
-                      <td className="col-actions" />
+                      <td className="col-actions">
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="action-btn action-btn--edit"
+                            title="Change staff role"
+                            aria-label={`Change role for ${getFullName(acc)}`}
+                            onClick={() => openEditModal(acc)}
+                          >
+                            <svg className="icon">
+                              <use href="#icon-edit" />
+                            </svg>
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   ))
                 )}
@@ -642,6 +734,105 @@ export default function StaffAccountsView({
           </form>
         </section>
       </div>
+
+      {/* EDIT ROLE MODAL (Policies #2 & #4: role-only, read-only profile details) */}
+      {editingAccount && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-modal-title"
+        >
+          <div className="modal-card">
+            <div className="modal-head">
+              <h3 id="edit-modal-title">Change Staff Role</h3>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Close modal"
+                onClick={() => setEditingAccount(null)}
+              >
+                <svg className="icon">
+                  <use href="#icon-close" />
+                </svg>
+              </button>
+            </div>
+
+            <form onSubmit={handleEditSubmit} className="modal-body modal-body--form">
+              {editError && (
+                <p className="form-error" role="alert">
+                  {editError}
+                </p>
+              )}
+
+              <div className="item-summary">
+                <div className="item-summary-main">
+                  <p className="item-summary-name">{getFullName(editingAccount)}</p>
+                  <p className="item-summary-sub">
+                    {getEmail(editingAccount)} • {getMobileNumber(editingAccount)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="field">
+                <label htmlFor="edit-role">Role</label>
+                <select
+                  id="edit-role"
+                  className="select"
+                  value={editForm.role}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({ ...prev, role: e.target.value }))
+                  }
+                >
+                  <option value="Front Desk">Front Desk</option>
+                  <option value="Waiter">Waiter</option>
+                  <option value="Cashier">Cashier</option>
+                  <option value="Inventory Staff">Inventory Staff</option>
+                  {isOwner && <option value="Admin">Admin</option>}
+                  {isOwner && <option value="Owner">Owner</option>}
+                </select>
+              </div>
+
+              <div className="field">
+                <label htmlFor="edit-actor-password">
+                  Confirm Your Password (Required)
+                </label>
+                <input
+                  id="edit-actor-password"
+                  type="password"
+                  className="input"
+                  placeholder="Enter your current password"
+                  value={editForm.actorPassword}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({
+                      ...prev,
+                      actorPassword: e.target.value,
+                    }))
+                  }
+                />
+              </div>
+
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="button button--outline"
+                  disabled={savingEdit}
+                  onClick={() => setEditingAccount(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="button button--primary"
+                  disabled={savingEdit}
+                >
+                  {savingEdit ? 'Saving...' : 'Save Role'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </>
   );
 }
