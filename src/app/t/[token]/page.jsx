@@ -329,7 +329,7 @@ export default function CustomerTablesidePage({ params }) {
               marginBottom: '24px',
             }}
           >
-            {errorMessage || 'Please check your QR code or ask staff for assistance.'}
+            {errorMessage || 'Please ask staff for assistance.'}
           </p>
         </div>
       </div>

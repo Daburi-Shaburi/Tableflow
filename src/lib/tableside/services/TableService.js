@@ -1,4 +1,3 @@
-import QRCode from 'qrcode';
 import TableToken from '../models/TableToken';
 import TableSession from '../models/TableSession';
 import { TableAccessError } from '../security/RoleGuard';
@@ -236,13 +235,13 @@ export default class TableService {
   }
 
   /**
-   * Generates a QR code Data URL for a table's stable /t/<token> link.
+   * Returns a table's stable customer URL (/t/<token>).
    *
    * @param {Object} actor - Verified staff actor from RoleGuard.
    * @param {number} tableId
    * @param {string} baseUrl
    */
-  async generateQrCode(actor, tableId, baseUrl = '') {
+  async getTableLink(actor, tableId, baseUrl = '') {
     this.#roleGuard.assertAuthenticatedStaff(actor);
 
     const numId = parseInt(tableId, 10);
@@ -259,21 +258,10 @@ export default class TableService {
     const origin = baseUrl ? baseUrl.replace(/\/$/, '') : '';
     const url = `${origin}/t/${token}`;
 
-    const qrDataUrl = await QRCode.toDataURL(url, {
-      width: 320,
-      margin: 2,
-      color: {
-        dark: '#6b2116',
-        light: '#ffffff',
-      },
-      errorCorrectionLevel: 'M',
-    });
-
     return {
       table,
       token,
       url,
-      qrDataUrl,
     };
   }
 }

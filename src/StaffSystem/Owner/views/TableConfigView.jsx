@@ -14,10 +14,10 @@ export default function TableConfigView({ user, isVisible }) {
   const [tableToDelete, setTableToDelete] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // QR Modal States (read-only status + printable standee)
-  const [qrModalTable, setQrModalTable] = useState(null);
-  const [qrData, setQrData] = useState(null);
-  const [qrLoading, setQrLoading] = useState(false);
+  // Table Link Modal States
+  const [linkModalTable, setLinkModalTable] = useState(null);
+  const [linkData, setLinkData] = useState(null);
+  const [linkLoading, setLinkLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const userId = user?.id;
@@ -147,124 +147,35 @@ export default function TableConfigView({ user, isVisible }) {
     }
   };
 
-  // Staff QR standee modal (does NOT mutate table status)
-  const handleOpenQrModal = async (table) => {
-    setQrModalTable(table);
-    setQrLoading(true);
-    setQrData(null);
+  // Open Table Link modal (just the link — no QR image)
+  const handleOpenLinkModal = async (table) => {
+    setLinkModalTable(table);
+    setLinkLoading(true);
+    setLinkData(null);
     setCopied(false);
 
     try {
-      const res = await fetch(`/api/tables/${table.table_id}/qr`, {
+      const res = await fetch(`/api/tables/${table.table_id}/link`, {
         headers: staffHeaders,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.message || 'Failed to load QR code.');
+        throw new Error(data.message || 'Failed to load table link.');
       }
-      setQrData(data);
+      setLinkData(data);
     } catch (err) {
-      console.error('Error loading QR code:', err);
-      alert(err.message || 'Unable to load QR code for this table.');
+      console.error('Error loading table link:', err);
+      alert(err.message || 'Unable to load link for this table.');
     } finally {
-      setQrLoading(false);
+      setLinkLoading(false);
     }
   };
 
   const handleCopyLink = () => {
-    if (!qrData?.url) return;
-    navigator.clipboard.writeText(qrData.url);
+    if (!linkData?.url) return;
+    navigator.clipboard.writeText(linkData.url);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-  };
-
-  const handlePrintQr = () => {
-    if (!qrData) return;
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) {
-      alert('Please allow popups to print the table QR code.');
-      return;
-    }
-
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Table ${qrData.table_number} QR Code - UNLTD 199</title>
-          <style>
-            @page { size: auto; margin: 20mm; }
-            body {
-              font-family: 'Segoe UI', Arial, sans-serif;
-              display: flex;
-              flex-direction: column;
-              align-items: center;
-              justify-content: center;
-              min-height: 80vh;
-              text-align: center;
-              color: #2b1712;
-            }
-            .card {
-              border: 3px solid #6b2116;
-              border-radius: 16px;
-              padding: 32px 40px;
-              width: 340px;
-              box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-            }
-            .brand {
-              font-size: 1.1rem;
-              font-weight: 700;
-              color: #8f3424;
-              text-transform: uppercase;
-              letter-spacing: 1px;
-            }
-            .title {
-              font-size: 2rem;
-              font-weight: 800;
-              margin: 10px 0 4px;
-              color: #431407;
-            }
-            .subtitle {
-              font-size: 0.95rem;
-              color: #78350f;
-              margin-bottom: 20px;
-            }
-            img {
-              width: 240px;
-              height: 240px;
-              border-radius: 8px;
-            }
-            .instruction {
-              margin-top: 18px;
-              font-size: 1rem;
-              font-weight: 600;
-              color: #1e293b;
-            }
-            .url {
-              margin-top: 6px;
-              font-size: 0.8rem;
-              color: #64748b;
-              word-break: break-all;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="card">
-            <div class="brand">UNLTD 199 Korean Grill House</div>
-            <div class="title">TABLE ${qrData.table_number}</div>
-            <div class="subtitle">Capacity: ${qrData.capacity} Seats</div>
-            <img src="${qrData.qr_data_url}" alt="Table ${qrData.table_number} QR Code" />
-            <div class="instruction">Scan with phone camera to order</div>
-            <div class="url">${qrData.url}</div>
-          </div>
-          <script>
-            window.onload = function() {
-              window.print();
-            };
-          </script>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
   };
 
   const totalTables = tables.length;
@@ -279,7 +190,7 @@ export default function TableConfigView({ user, isVisible }) {
         </span>
         <div>
           <h2>Table Configuration</h2>
-          <p>Add or remove restaurant tables and print table QR codes. Front Desk manages table status.</p>
+          <p>Add or remove restaurant tables and copy each table&apos;s ordering link.</p>
         </div>
         <div className="page-head-actions">
           <button
@@ -374,7 +285,7 @@ export default function TableConfigView({ user, isVisible }) {
                 </span>
               </div>
 
-              {/* Action buttons: QR code & Delete (disabled when OCCUPIED) */}
+              {/* Action buttons: Table Link & Delete (disabled when OCCUPIED) */}
               <div
                 style={{
                   position: 'absolute',
@@ -386,9 +297,9 @@ export default function TableConfigView({ user, isVisible }) {
               >
                 <button
                   type="button"
-                  title={`QR Code for Table ${table.table_number}`}
-                  aria-label={`QR Code for Table ${table.table_number}`}
-                  onClick={() => handleOpenQrModal(table)}
+                  title={`Link for Table ${table.table_number}`}
+                  aria-label={`Link for Table ${table.table_number}`}
+                  onClick={() => handleOpenLinkModal(table)}
                   style={{
                     width: '30px',
                     height: '30px',
@@ -404,7 +315,7 @@ export default function TableConfigView({ user, isVisible }) {
                   }}
                 >
                   <svg className="icon" style={{ width: '16px', height: '16px' }}>
-                    <use href="#icon-qrcode" />
+                    <use href="#icon-link" />
                   </svg>
                 </button>
 
@@ -437,69 +348,45 @@ export default function TableConfigView({ user, isVisible }) {
         })}
       </div>
 
-      {/* QR CODE MODAL (Read-only status — Owner cannot change table status) */}
-      {qrModalTable && (
-        <div className="modal-overlay" id="modal-overlay-qr">
-          <section className="modal" id="modal-qr" style={{ maxWidth: '440px' }}>
+      {/* TABLE LINK MODAL */}
+      {linkModalTable && (
+        <div className="modal-overlay" id="modal-overlay-link">
+          <section className="modal" id="modal-table-link" style={{ maxWidth: '440px' }}>
             <div className="modal-bar">
-              <svg className="icon"><use href="#icon-qrcode" /></svg>
-              <span>Table {qrModalTable.table_number} QR Code</span>
+              <svg className="icon"><use href="#icon-link" /></svg>
+              <span>Table {linkModalTable.table_number} Link</span>
               <button
                 type="button"
                 className="modal-x"
                 aria-label="Close"
-                onClick={() => setQrModalTable(null)}
+                onClick={() => setLinkModalTable(null)}
               >
                 <svg className="icon"><use href="#icon-close" /></svg>
               </button>
             </div>
 
             <div className="modal-body" style={{ padding: '24px 20px', textAlign: 'center' }}>
-              {qrLoading ? (
-                <div style={{ padding: '40px', color: 'var(--muted)' }}>
-                  Generating QR code...
+              {linkLoading ? (
+                <div style={{ padding: '32px', color: 'var(--muted)' }}>
+                  Loading table link...
                 </div>
-              ) : qrData ? (
+              ) : linkData ? (
                 <>
-                  <div style={{ marginBottom: '14px' }}>
+                  <div style={{ marginBottom: '16px' }}>
                     <h3 style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--brand-dark)', margin: 0 }}>
-                      Table {qrData.table_number}
+                      Table {linkData.table_number}
                     </h3>
                     <p style={{ fontSize: '0.88rem', color: 'var(--muted)', margin: '4px 0 0' }}>
-                      Seating Capacity: {qrData.capacity} Guests
+                      Seating Capacity: {linkData.capacity} Guests
                     </p>
-                  </div>
-
-                  {/* QR Image Box */}
-                  <div
-                    style={{
-                      background: '#ffffff',
-                      border: '2px solid #ebd9c3',
-                      borderRadius: '12px',
-                      padding: '16px',
-                      display: 'inline-block',
-                      boxShadow: '0 4px 14px rgba(0,0,0,0.06)',
-                    }}
-                  >
-                    <img
-                      src={qrData.qr_data_url}
-                      alt={`QR Code for Table ${qrData.table_number}`}
-                      style={{
-                        width: '210px',
-                        height: '210px',
-                        display: 'block',
-                        borderRadius: '6px',
-                      }}
-                    />
                   </div>
 
                   {/* Read-Only Status Indicator */}
                   <div
                     style={{
-                      marginTop: '18px',
                       padding: '12px 16px',
-                      background: qrData.is_occupied ? '#fff5f5' : '#f0fdf4',
-                      border: `1px solid ${qrData.is_occupied ? '#fecaca' : '#bbf7d0'}`,
+                      background: linkData.is_occupied ? '#fff5f5' : '#f0fdf4',
+                      border: `1px solid ${linkData.is_occupied ? '#fecaca' : '#bbf7d0'}`,
                       borderRadius: '10px',
                       textAlign: 'left',
                     }}
@@ -509,13 +396,13 @@ export default function TableConfigView({ user, isVisible }) {
                         margin: 0,
                         fontWeight: 700,
                         fontSize: '0.92rem',
-                        color: qrData.is_occupied ? '#991b1b' : '#166534',
+                        color: linkData.is_occupied ? '#991b1b' : '#166534',
                       }}
                     >
-                      Status: {qrData.is_occupied ? TABLE_STATUS.OCCUPIED : TABLE_STATUS.AVAILABLE}
+                      Status: {linkData.is_occupied ? TABLE_STATUS.OCCUPIED : TABLE_STATUS.AVAILABLE}
                     </p>
                     <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'var(--muted)' }}>
-                      {qrData.is_occupied
+                      {linkData.is_occupied
                         ? 'Assigned to customers by Front Desk (ordering enabled).'
                         : 'Standby — Front Desk opens and closes tables for customers.'}
                     </p>
@@ -537,12 +424,12 @@ export default function TableConfigView({ user, isVisible }) {
                     <input
                       type="text"
                       readOnly
-                      value={qrData.url}
+                      value={linkData.url}
                       style={{
                         flex: 1,
                         background: 'transparent',
                         border: 'none',
-                        fontSize: '0.82rem',
+                        fontSize: '0.84rem',
                         color: 'var(--brand-dark)',
                         fontFamily: 'monospace',
                         outline: 'none',
@@ -557,11 +444,11 @@ export default function TableConfigView({ user, isVisible }) {
                       {copied ? 'Copied' : 'Copy'}
                     </button>
                     <a
-                      href={qrData.url}
+                      href={linkData.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="button button--outline"
-                      style={{ padding: '4px 10px', fontSize: '0.78rem', height: 'auto', textDecoration: 'none' }}
+                      className="button button--primary"
+                      style={{ padding: '4px 12px', fontSize: '0.78rem', height: 'auto', textDecoration: 'none' }}
                       title="Open table customer page in new tab"
                     >
                       Open
@@ -572,23 +459,15 @@ export default function TableConfigView({ user, isVisible }) {
                     <button
                       type="button"
                       className="button button--outline"
-                      onClick={() => setQrModalTable(null)}
+                      onClick={() => setLinkModalTable(null)}
                     >
                       Close
-                    </button>
-                    <button
-                      type="button"
-                      className="button button--primary"
-                      onClick={handlePrintQr}
-                    >
-                      <svg className="icon"><use href="#icon-print" /></svg>
-                      Print Standee
                     </button>
                   </div>
                 </>
               ) : (
                 <div style={{ color: 'var(--brand)' }}>
-                  Failed to load QR code data.
+                  Failed to load table link.
                 </div>
               )}
             </div>

@@ -47,7 +47,7 @@ export default class TablesideOrderService {
     if (!table) {
       return {
         valid: false,
-        error: 'Invalid table link. Please check your QR code or ask staff for assistance.',
+        error: 'Invalid table link. Please ask staff for assistance.',
       };
     }
 

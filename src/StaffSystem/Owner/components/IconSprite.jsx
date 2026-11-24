@@ -42,7 +42,7 @@ export default function IconSprite() {
       <symbol id="icon-shield" viewBox="0 0 24 24"> <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /> </symbol>
       <symbol id="icon-at" viewBox="0 0 24 24"> <circle cx="12" cy="12" r="4" /> <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94" /> </symbol>
       <symbol id="icon-lock" viewBox="0 0 24 24"> <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /> <path d="M7 11V7a5 5 0 0 1 10 0v4" /> </symbol>
-      <symbol id="icon-qrcode" viewBox="0 0 24 24"><path d="M3 3h7v7H3V3zm2 2v3h3V5H5zm9-2h7v7h-7V3zm2 2v3h3V5h-3zM3 14h7v7H3v-7zm2 2v3h3v-3H5zm9 0h2v2h-2v-2zm5 0h2v2h-2v-2zm-5 5h2v2h-2v-2zm5 0h2v2h-2v-2zm-3-3h3v3h-3v-3zm0-2h-2v2h2v-2z" /></symbol>
+      <symbol id="icon-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></symbol>
     </svg>
   );
 }
