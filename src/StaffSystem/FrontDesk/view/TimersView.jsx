@@ -10,11 +10,11 @@ export default function TimersView({ hidden, tables = [], onBilling, onRelease }
       <PageHead
         icon="clock"
         title="Time Table Status"
-        description="Monitor table status and dining time."
+        description="Monitor occupied tables, billing-out pings, and remaining dining time."
       />
       <Legend className="legend--bar" items={TIMER_LEGEND_ITEMS} />
 
-      {inUse.length === 0 && <p>No tables are in use.</p>}
+      {inUse.length === 0 && <p>No tables are currently occupied.</p>}
 
       <div className="timer-grid">
         {inUse.map((t) => (
@@ -30,7 +30,11 @@ export default function TimersView({ hidden, tables = [], onBilling, onRelease }
                 <button
                   type="button"
                   className="button button--outline"
-                  onClick={() => onBilling && onBilling(t.table_id)}
+                  onClick={() => {
+                    if (onBilling) {
+                      onBilling(t.table_id);
+                    }
+                  }}
                 >
                   Billing out
                 </button>
@@ -39,8 +43,13 @@ export default function TimersView({ hidden, tables = [], onBilling, onRelease }
                 type="button"
                 className="button button--primary"
                 onClick={() => {
-                  if (window.confirm(`Free Table ${t.table_number}?`)) {
-                    onRelease && onRelease(t.table_id);
+                  if (
+                    onRelease &&
+                    window.confirm(
+                      `Free Table ${t.table_number} (OCCUPIED → AVAILABLE) and end its session?`
+                    )
+                  ) {
+                    onRelease(t.table_id);
                   }
                 }}
               >

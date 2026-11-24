@@ -12,7 +12,7 @@ import Modals from '../components/Modals';
 import useWaitingQueue from '../hooks/useWaitingQueue';
 import useTables from '../hooks/useTables';
 
-export default function FrontDeskDashboard({ onLogout }) {
+export default function FrontDeskDashboard({ user, onLogout }) {
   const [activeView, setActiveView] = useState('dashboard'); // 'dashboard' | 'queues' | 'timers'
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // null | 'queue-info' | 'assign' | 'confirm-assign' | 'confirm' | 'remove'
@@ -23,8 +23,8 @@ export default function FrontDeskDashboard({ onLogout }) {
     tables,
     refresh: refreshTables,
     markBilling,
-    releaseTable,
-  } = useTables();
+    closeTable,
+  } = useTables(user);
 
   const navigate = (view) => {
     setActiveView(view);
@@ -74,11 +74,12 @@ export default function FrontDeskDashboard({ onLogout }) {
           hidden={activeView !== 'timers'}
           tables={tables}
           onBilling={markBilling}
-          onRelease={releaseTable}
+          onRelease={closeTable}
         />
       </main>
 
       <Modals
+        user={user}
         activeModal={activeModal}
         setActiveModal={setActiveModal}
         selectedQueue={selectedQueue}

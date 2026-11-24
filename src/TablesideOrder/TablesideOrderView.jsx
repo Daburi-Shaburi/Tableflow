@@ -1,25 +1,152 @@
-import { useState } from 'react';
+'use client';
+
+import { useState, useMemo } from 'react';
 import './order.css';
 import './order-responsive.css';
 
-const CATEGORIES = [
+const DEFAULT_CATEGORIES = [
   { id: 'All', label: 'All', icon: '#icon-grid' },
+  { id: 'Meat', label: 'Meat', icon: '#icon-flame' },
   { id: 'Drinks', label: 'Drinks', icon: '#icon-drink' },
-  { id: 'Desserts', label: 'Desserts', icon: '#icon-dessert' },
   { id: 'Sides', label: 'Sides', icon: '#icon-sides' },
+  { id: 'Desserts', label: 'Desserts', icon: '#icon-dessert' },
 ];
+
+const FALLBACK_MENU = [
+  { menu_item_id: 1, item_name: 'Beef Short Plate (Woo Samgyup)', price: 199, category_name: 'Meat', description: 'Thinly sliced marbled beef' },
+  { menu_item_id: 2, item_name: 'Pork Belly (Samgyupsal)', price: 199, category_name: 'Meat', description: 'Classic thick cut pork belly' },
+  { menu_item_id: 3, item_name: 'Marinated Pork Bulgogi', price: 199, category_name: 'Meat', description: 'Sweet and savory seasoned pork' },
+  { menu_item_id: 4, item_name: 'Kimchi', price: 40, category_name: 'Sides', description: 'Fermented spicy napa cabbage' },
+  { menu_item_id: 5, item_name: 'Melted Cheese Dip', price: 60, category_name: 'Sides', description: 'Creamy melted cheese for dipping meat' },
+  { menu_item_id: 6, item_name: 'Steamed Rice', price: 30, category_name: 'Sides', description: 'Freshly cooked white jasmine rice' },
+  { menu_item_id: 7, item_name: 'Red Iced Tea', price: 45, category_name: 'Drinks', description: 'Sweet and refreshing house iced tea' },
+  { menu_item_id: 8, item_name: 'Blue Lemonade', price: 50, category_name: 'Drinks', description: 'Chilled citrus drink' },
+  { menu_item_id: 9, item_name: 'Korean Soju', price: 120, category_name: 'Drinks', description: 'Original flavor distilled spirit' },
+  { menu_item_id: 10, item_name: 'Vanilla Ice Cream', price: 55, category_name: 'Desserts', description: 'Rich and creamy dessert' },
+];
+
+function getItemEmoji(item) {
+  const cat = String(item.category_name || '').toLowerCase();
+  const name = String(item.item_name || '').toLowerCase();
+  if (cat.includes('meat') || name.includes('beef') || name.includes('pork')) return '🥩';
+  if (cat.includes('drink') || name.includes('tea') || name.includes('soju') || name.includes('lemonade')) return '🥤';
+  if (cat.includes('dessert') || name.includes('ice cream')) return '🍨';
+  if (name.includes('rice')) return '🍚';
+  if (name.includes('cheese')) return '🧀';
+  if (name.includes('kimchi')) return '🥬';
+  return '🍲';
+}
 
 export default function TablesideOrderView({
   tableNumber = 1,
   paxCount = 5,
   remainingTime = '2:00:00',
+  timerState = 'normal',
+  warningMinutes = 15,
+  table: _table = null,
+  isClosed = false,
+  billingOutRequested = false,
+  menu = [],
+  orders = [],
+  cart = [],
+  onAddToCart,
+  onUpdateCartQuantity,
+  onRemoveFromCart,
+  onPlaceOrder,
+  onRequestBillOut,
+  onRefreshData: _onRefreshData = null,
 }) {
   const [activeNav, setActiveNav] = useState('menu'); // 'menu' | 'orders' | 'bill'
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'gcash'
   const [activeModal, setActiveModal] = useState(null); // null | 'item' | 'time-warning' | 'time-up' | 'assist-ask' | 'assist-done' | 'pay-confirm' | 'thanks'
+  const [selectedItem, setSelectedItem] = useState(null);
   const [quantity, setQuantity] = useState(1);
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+
+  // Active menu items (from DB or fallback)
+  const activeMenu = useMemo(() => {
+    return Array.isArray(menu) && menu.length > 0 ? menu : FALLBACK_MENU;
+  }, [menu]);
+
+  // Filtered menu items by category and search query
+  const filteredMenuItems = useMemo(() => {
+    return activeMenu.filter((item) => {
+      const matchCat =
+        selectedCategory === 'All' ||
+        String(item.category_name || '').toLowerCase() === selectedCategory.toLowerCase();
+      const matchQuery =
+        !searchQuery ||
+        String(item.item_name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        String(item.description || '').toLowerCase().includes(searchQuery.toLowerCase());
+      return matchCat && matchQuery;
+    });
+  }, [activeMenu, selectedCategory, searchQuery]);
+
+  // Open item modal for quantity selection
+  const handleOpenItemModal = (item) => {
+    if (isClosed) return;
+    setSelectedItem(item);
+    setQuantity(1);
+    setActiveModal('item');
+  };
+
+  // Confirm adding item to cart
+  const handleConfirmAddToCart = () => {
+    if (selectedItem && onAddToCart) {
+      onAddToCart(selectedItem, quantity);
+    }
+    setActiveModal(null);
+    setSelectedItem(null);
+  };
+
+  // Flatten all submitted order items
+  const submittedItems = useMemo(() => {
+    const list = [];
+    orders.forEach((order) => {
+      (order.items || []).forEach((item) => {
+        list.push({
+          ...item,
+          order_status: order.status,
+          order_id: order.order_id,
+        });
+      });
+    });
+    return list;
+  }, [orders]);
+
+  // Calculate totals
+  const cartTotal = useMemo(() => {
+    return cart.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 1), 0);
+  }, [cart]);
+
+  const ordersTotal = useMemo(() => {
+    return submittedItems.reduce(
+      (sum, item) => sum + (Number(item.price_at_order || item.price) || 0) * (Number(item.quantity) || 1),
+      0
+    );
+  }, [submittedItems]);
+
+  const grandTotal = cartTotal + ordersTotal;
+
+  // Handle Place Order
+  const handleSendOrder = async () => {
+    if (cart.length === 0) return;
+    if (isClosed) {
+      alert('This table is currently closed for ordering.');
+      return;
+    }
+
+    setSubmittingOrder(true);
+    try {
+      if (onPlaceOrder) {
+        await onPlaceOrder();
+      }
+    } finally {
+      setSubmittingOrder(false);
+    }
+  };
 
   return (
     <div>
@@ -101,6 +228,9 @@ export default function TablesideOrderView({
           <circle cx="12" cy="12" r="11" fill="currentColor" stroke="none" />
           <path d="m7 12.5 3.2 3.2L17 8.8" stroke="#ffffff" strokeWidth="2.4" />
         </symbol>
+        <symbol id="icon-trash" viewBox="0 0 24 24">
+          <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6" />
+        </symbol>
       </svg>
 
       <div className="app">
@@ -132,7 +262,15 @@ export default function TablesideOrderView({
               <span id="pax-count">{paxCount}</span> pax
             </span>
             <span className="info-divider" />
-            <span className="info-item info-item--timer">
+            <span
+              className={`info-item info-item--timer ${
+                timerState === 'over'
+                  ? 'timer--over'
+                  : timerState === 'warning'
+                    ? 'timer--warning'
+                    : ''
+              }`.trim()}
+            >
               <svg className="icon icon--large">
                 <use href="#icon-clock" />
               </svg>
@@ -163,12 +301,30 @@ export default function TablesideOrderView({
               type="button"
               className={`nav-button ${activeNav === 'orders' ? 'nav-button--active' : ''}`}
               data-nav="orders"
+              style={{ position: 'relative' }}
               onClick={() => setActiveNav('orders')}
             >
               <svg className="icon">
                 <use href="#icon-cart" />
               </svg>
               <span>My Orders</span>
+              {cart.length > 0 && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: '8px',
+                    right: '12px',
+                    background: '#f06a2e',
+                    color: '#fff',
+                    borderRadius: '999px',
+                    fontSize: '0.72rem',
+                    padding: '2px 6px',
+                    fontWeight: 700,
+                  }}
+                >
+                  {cart.reduce((sum, i) => sum + i.quantity, 0)}
+                </span>
+              )}
             </button>
 
             <button
@@ -189,7 +345,7 @@ export default function TablesideOrderView({
             <section className="view" id="view-menu" hidden={activeNav !== 'menu'}>
               <div className="menu-toolbar">
                 <div className="category-tabs" id="category-tabs">
-                  {CATEGORIES.map((cat) => (
+                  {DEFAULT_CATEGORIES.map((cat) => (
                     <button
                       key={cat.id}
                       type="button"
@@ -220,23 +376,148 @@ export default function TablesideOrderView({
                 </label>
               </div>
 
-              <p className="closed-banner" id="closed-banner" hidden />
+              {/* Requirement 4: Closed Banner when table status is closed */}
+              {isClosed && (
+                <p className="closed-banner" id="closed-banner">
+                  ⚠️ Ordering for Table {tableNumber} is currently closed. Please contact staff for assistance.
+                </p>
+              )}
 
-              <div className="menu-grid" id="menu-grid" />
-              <p className="empty-message" id="menu-empty" hidden>
-                No menu items found.
-              </p>
+              <div className={`menu-grid ${isClosed ? 'menu-grid--closed' : ''}`} id="menu-grid">
+                {filteredMenuItems.map((item) => (
+                  <div
+                    key={item.menu_item_id}
+                    className="menu-card"
+                    onClick={() => handleOpenItemModal(item)}
+                  >
+                    <div className="item-image item-image--card">
+                      <span className="item-emoji">{getItemEmoji(item)}</span>
+                    </div>
+                    <div className="menu-card-footer">
+                      <div>
+                        <div className="menu-card-name">{item.item_name}</div>
+                        <div className="menu-card-price">₱{item.price}</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="add-button"
+                        aria-label={`Add ${item.item_name} to cart`}
+                        disabled={isClosed}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenItemModal(item);
+                        }}
+                      >
+                        <svg className="icon">
+                          <use href="#icon-plus" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {filteredMenuItems.length === 0 && (
+                <p className="empty-message" id="menu-empty">
+                  No menu items found.
+                </p>
+              )}
             </section>
 
-            {/* VIEW 2: MY ORDERS */}
+            {/* VIEW 2: MY ORDERS & CART */}
             <section className="view" id="view-orders" hidden={activeNav !== 'orders'}>
               <div className="panel">
                 <h2 className="panel-title">
                   <svg className="icon icon--large">
                     <use href="#icon-cart" />
                   </svg>
-                  My Orders
+                  My Orders &amp; Cart
                 </h2>
+
+                {/* 1. Unsubmitted Cart Items (Requirement 6) */}
+                {cart.length > 0 && (
+                  <div style={{ marginBottom: '28px' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: '10px',
+                      }}
+                    >
+                      <h3 style={{ fontSize: '1.1rem', color: '#6b2116', fontWeight: 700 }}>
+                        🛒 Cart Items (Ready to Order)
+                      </h3>
+                      <button
+                        type="button"
+                        className="button button--primary"
+                        onClick={handleSendOrder}
+                        disabled={submittingOrder || isClosed}
+                        style={{ padding: '8px 20px', minHeight: '38px', fontSize: '0.92rem' }}
+                      >
+                        {submittingOrder ? 'Submitting...' : 'Send Order to Kitchen'}
+                      </button>
+                    </div>
+
+                    <div className="orders-row orders-row--head">
+                      <span>Item</span>
+                      <span className="cell-center">Qty</span>
+                      <span>Status</span>
+                      <span>Price</span>
+                      <span>Total</span>
+                    </div>
+
+                    {cart.map((item) => (
+                      <div key={item.menu_item_id} className="orders-row orders-row--item">
+                        <div className="item-cell">
+                          <div className="item-cell-name">{item.item_name}</div>
+                        </div>
+                        <div className="cell-center" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateCartQuantity?.(item.menu_item_id, item.quantity - 1)}
+                            style={{ width: '24px', height: '24px', borderRadius: '4px', border: '1px solid #ccc', cursor: 'pointer', background: '#fff' }}
+                          >
+                            -
+                          </button>
+                          <span>{item.quantity}</span>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateCartQuantity?.(item.menu_item_id, item.quantity + 1)}
+                            style={{ width: '24px', height: '24px', borderRadius: '4px', border: '1px solid #ccc', cursor: 'pointer', background: '#fff' }}
+                          >
+                            +
+                          </button>
+                        </div>
+                        <div>
+                          <span className="status-label" style={{ background: '#fff3cd', color: '#856404' }}>In Cart</span>
+                        </div>
+                        <div>₱{item.price}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <strong>₱{item.price * item.quantity}</strong>
+                          <button
+                            type="button"
+                            onClick={() => onRemoveFromCart?.(item.menu_item_id)}
+                            style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', padding: '4px' }}
+                            title="Remove item"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+
+                    <div className="total-box" style={{ background: '#fffdfa' }}>
+                      <span>Cart Subtotal</span>
+                      <span>₱{cartTotal}</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* 2. Previously Placed Orders */}
+                <h3 style={{ fontSize: '1.1rem', color: '#2a1a14', fontWeight: 700, marginBottom: '10px' }}>
+                  📋 Sent Orders
+                </h3>
 
                 <div className="orders-row orders-row--head">
                   <span>Item</span>
@@ -246,14 +527,31 @@ export default function TablesideOrderView({
                   <span>Total</span>
                 </div>
 
-                <div id="orders-list" />
-                <p className="empty-message" id="orders-empty" hidden>
-                  You have not ordered anything yet.
-                </p>
+                <div id="orders-list">
+                  {submittedItems.map((item, idx) => (
+                    <div key={idx} className="orders-row orders-row--item">
+                      <div className="item-cell">
+                        <div className="item-cell-name">{item.name}</div>
+                      </div>
+                      <span className="cell-center">{item.quantity}</span>
+                      <div>
+                        <span className="status-label">{item.order_status || 'Pending'}</span>
+                      </div>
+                      <div>₱{item.price_at_order || item.price}</div>
+                      <div>₱{(item.price_at_order || item.price) * item.quantity}</div>
+                    </div>
+                  ))}
+                </div>
+
+                {submittedItems.length === 0 && cart.length === 0 && (
+                  <p className="empty-message" id="orders-empty">
+                    You have not ordered anything yet.
+                  </p>
+                )}
 
                 <div className="total-box">
-                  <span>Total</span>
-                  <span id="orders-total">₱0</span>
+                  <span>Grand Total</span>
+                  <span id="orders-total">₱{grandTotal}</span>
                 </div>
 
                 <div className="panel-actions">
@@ -295,11 +593,26 @@ export default function TablesideOrderView({
                       <span className="cell-center">Qty</span>
                       <span>Price</span>
                     </div>
-                    <div id="bill-list" />
+                    <div id="bill-list">
+                      {submittedItems.map((item, idx) => (
+                        <div key={idx} className="bill-row" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', padding: '8px 0', borderBottom: '1px solid #ebd9c3' }}>
+                          <span>{item.name}</span>
+                          <span className="cell-center">{item.quantity}</span>
+                          <span style={{ textAlign: 'right' }}>₱{(item.price_at_order || item.price) * item.quantity}</span>
+                        </div>
+                      ))}
+                      {cart.map((item) => (
+                        <div key={`cart-${item.menu_item_id}`} className="bill-row" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', padding: '8px 0', borderBottom: '1px solid #ebd9c3' }}>
+                          <span>{item.item_name} (Unsent)</span>
+                          <span className="cell-center">{item.quantity}</span>
+                          <span style={{ textAlign: 'right' }}>₱{item.price * item.quantity}</span>
+                        </div>
+                      ))}
+                    </div>
 
                     <div className="total-box total-box--plain">
                       <span>Total</span>
-                      <span id="bill-total">₱0</span>
+                      <span id="bill-total">₱{grandTotal}</span>
                     </div>
                   </div>
 
@@ -340,9 +653,9 @@ export default function TablesideOrderView({
                       </div>
                     </div>
 
-                    <div className="request-status" id="payment-status" hidden>
+                    <div className="request-status" id="payment-status">
                       <div className="request-status-row">
-                        <span>Method</span>
+                        <span>Method:</span>
                         <strong id="status-method">
                           {paymentMethod === 'gcash' ? 'GCash' : 'Cash'}
                         </strong>
@@ -353,16 +666,21 @@ export default function TablesideOrderView({
                       <svg className="icon">
                         <use href="#icon-info" />
                       </svg>
-                      <p id="payment-note-text" />
+                      <p id="payment-note-text">
+                        {paymentMethod === 'gcash'
+                          ? 'Please have your GCash app ready. Staff will present QR code upon bill-out.'
+                          : 'Please prepare the exact cash amount if possible. Staff will collect payment at your table.'}
+                      </p>
                     </div>
 
                     <button
                       type="button"
                       className="button button--primary button--full"
                       id="proceed-button"
+                      disabled={billingOutRequested}
                       onClick={() => setActiveModal('pay-confirm')}
                     >
-                      Request Bill Out
+                      {billingOutRequested ? 'Bill Out Ping Sent' : 'Request Bill Out'}
                     </button>
                   </div>
                 </div>
@@ -374,6 +692,7 @@ export default function TablesideOrderView({
 
       {/* POP-UPS */}
       <div className="modal-overlay" id="modal-overlay" hidden={!activeModal}>
+        {/* ITEM MODAL */}
         <section
           className="modal modal--item"
           id="modal-item"
@@ -384,9 +703,20 @@ export default function TablesideOrderView({
         >
           <div className="modal-body">
             <div className="item-preview">
-              <div id="item-modal-image" />
-              <p className="item-preview-name" id="item-modal-name" />
-              <p className="item-preview-price" id="item-modal-price" />
+              <div id="item-modal-image" style={{ fontSize: '3rem', margin: '0 auto 12px', textAlign: 'center' }}>
+                {selectedItem ? getItemEmoji(selectedItem) : '🍲'}
+              </div>
+              <p className="item-preview-name" id="item-modal-name">
+                {selectedItem?.item_name || ''}
+              </p>
+              <p className="item-preview-price" id="item-modal-price">
+                {selectedItem ? `₱${selectedItem.price}` : ''}
+              </p>
+              {selectedItem?.description && (
+                <p style={{ fontSize: '0.88rem', color: '#8a7468', marginTop: '4px' }}>
+                  {selectedItem.description}
+                </p>
+              )}
             </div>
 
             <div className="quantity-row">
@@ -431,7 +761,10 @@ export default function TablesideOrderView({
                 type="button"
                 className="button button--outline"
                 id="item-cancel-button"
-                onClick={() => setActiveModal(null)}
+                onClick={() => {
+                  setActiveModal(null);
+                  setSelectedItem(null);
+                }}
               >
                 Cancel
               </button>
@@ -439,14 +772,15 @@ export default function TablesideOrderView({
                 type="button"
                 className="button button--primary"
                 id="item-confirm-button"
-                onClick={() => setActiveModal(null)}
+                onClick={handleConfirmAddToCart}
               >
-                Confirm
+                Confirm (₱{(selectedItem?.price || 0) * quantity})
               </button>
             </div>
           </div>
         </section>
 
+        {/* TIME WARNING MODAL */}
         <section
           className="modal"
           id="modal-time-warning"
@@ -465,8 +799,10 @@ export default function TablesideOrderView({
             </h2>
             <p className="modal-text">
               You only have about{' '}
-              <strong id="time-warning-minutes">10 minutes</strong> left. Please
-              place your last orders now. After that, ordering will be closed.
+              <strong id="time-warning-minutes">
+                {warningMinutes} {warningMinutes === 1 ? 'minute' : 'minutes'}
+              </strong>{' '}
+              left. Please place your last orders now. After that, ordering will be closed.
             </p>
             <div className="modal-buttons">
               <button
@@ -481,6 +817,7 @@ export default function TablesideOrderView({
           </div>
         </section>
 
+        {/* TIME UP MODAL */}
         <section
           className="modal"
           id="modal-time-up"
@@ -525,6 +862,7 @@ export default function TablesideOrderView({
           </div>
         </section>
 
+        {/* ASSISTANCE ASK MODAL */}
         <section
           className="modal"
           id="modal-assist-ask"
@@ -541,7 +879,7 @@ export default function TablesideOrderView({
             <h2 className="modal-title" id="assist-ask-title">
               Request Assistance
             </h2>
-            <p className="modal-text">Do you need assistance?</p>
+            <p className="modal-text">Do you need assistance at Table {tableNumber}?</p>
             <div className="modal-buttons">
               <button
                 type="button"
@@ -563,6 +901,7 @@ export default function TablesideOrderView({
           </div>
         </section>
 
+        {/* ASSISTANCE CONFIRMATION MODAL */}
         <section
           className="modal"
           id="modal-assist-done"
@@ -580,7 +919,7 @@ export default function TablesideOrderView({
               Request Assistance
             </h2>
             <p className="modal-text">
-              We&apos;ve notified our staff. Someone will be with you shortly.
+              We&apos;ve notified our staff. A server will be at Table {tableNumber} shortly.
             </p>
             <div className="modal-buttons">
               <button
@@ -595,6 +934,7 @@ export default function TablesideOrderView({
           </div>
         </section>
 
+        {/* PAYMENT CONFIRMATION MODAL */}
         <section
           className="modal"
           id="modal-pay-confirm"
@@ -616,7 +956,7 @@ export default function TablesideOrderView({
               <strong id="pay-confirm-method">
                 {paymentMethod === 'gcash' ? 'GCash' : 'Cash'}
               </strong>{' '}
-              as your payment method?
+              as your payment method for <strong>₱{grandTotal}</strong>?
             </p>
             <div className="modal-buttons">
               <button
@@ -631,7 +971,16 @@ export default function TablesideOrderView({
                 type="button"
                 className="button button--primary"
                 id="pay-confirm-button"
-                onClick={() => setActiveModal('thanks')}
+                onClick={async () => {
+                  const ok = onRequestBillOut
+                    ? await onRequestBillOut(paymentMethod)
+                    : true;
+                  if (ok !== false) {
+                    setActiveModal('thanks');
+                  } else {
+                    setActiveModal(null);
+                  }
+                }}
               >
                 Confirm
               </button>
@@ -639,6 +988,7 @@ export default function TablesideOrderView({
           </div>
         </section>
 
+        {/* THANKS MODAL */}
         <section
           className="modal"
           id="modal-thanks"
@@ -656,12 +1006,12 @@ export default function TablesideOrderView({
               Bill Out Requested
             </h2>
             <p className="modal-text">
-              We&apos;ve sent your bill out request to the cashier. Total:{' '}
-              <strong id="bill-requested-total">₱0</strong> via{' '}
+              We&apos;ve sent your bill out request to the cashier for Table {tableNumber}. Total:{' '}
+              <strong id="bill-requested-total">₱{grandTotal}</strong> via{' '}
               <strong id="bill-requested-method">
                 {paymentMethod === 'gcash' ? 'GCash' : 'Cash'}
               </strong>
-              . Please stay at your table. The cashier will be with you shortly.
+              . Please stay at your table. The cashier or server will be with you shortly.
             </p>
             <div className="modal-buttons">
               <button
@@ -677,7 +1027,7 @@ export default function TablesideOrderView({
         </section>
       </div>
 
-      {/* Toast message */}
+      {/* Toast message container */}
       <div className="toast" id="toast" />
     </div>
   );

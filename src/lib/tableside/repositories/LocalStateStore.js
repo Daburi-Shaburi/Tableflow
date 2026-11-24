@@ -1,0 +1,148 @@
+import fs from 'fs';
+import path from 'path';
+
+const STATE_FILE = path.join(process.cwd(), '.tableside-state.json');
+
+/**
+ * Internal Repository Helper: LocalStateStore
+ * Provides process-safe persistence for table QR tokens, active table session IDs,
+ * order-to-session bindings, and active billing-out pings.
+ */
+export default class LocalStateStore {
+  static #read() {
+    try {
+      if (fs.existsSync(STATE_FILE)) {
+        const raw = fs.readFileSync(STATE_FILE, 'utf8');
+        const parsed = JSON.parse(raw);
+        return {
+          tokens: parsed?.tokens && typeof parsed.tokens === 'object' ? parsed.tokens : {},
+          sessions: parsed?.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+          orderSessions:
+            parsed?.orderSessions && typeof parsed.orderSessions === 'object'
+              ? parsed.orderSessions
+              : {},
+          billingPings:
+            parsed?.billingPings && typeof parsed.billingPings === 'object'
+              ? parsed.billingPings
+              : {},
+        };
+      }
+    } catch (err) {
+      console.warn('LocalStateStore read warning:', err.message);
+    }
+    return { tokens: {}, sessions: {}, orderSessions: {}, billingPings: {} };
+  }
+
+  static #write(state) {
+    try {
+      fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
+    } catch (err) {
+      console.warn('LocalStateStore write warning:', err.message);
+    }
+  }
+
+  static getToken(tableId) {
+    const state = LocalStateStore.#read();
+    return state.tokens[String(tableId)] || null;
+  }
+
+  static setToken(tableId, token) {
+    const state = LocalStateStore.#read();
+    state.tokens[String(tableId)] = String(token).trim();
+    LocalStateStore.#write(state);
+  }
+
+  static deleteTable(tableId) {
+    const state = LocalStateStore.#read();
+    const key = String(tableId);
+    delete state.tokens[key];
+    delete state.sessions[key];
+    delete state.billingPings[key];
+    LocalStateStore.#write(state);
+  }
+
+  static getSession(tableId) {
+    const state = LocalStateStore.#read();
+    return state.sessions[String(tableId)] || null;
+  }
+
+  static setSession(tableId, sessionId, dbStartTime = null) {
+    const state = LocalStateStore.#read();
+    const key = String(tableId);
+    if (!sessionId) {
+      delete state.sessions[key];
+      delete state.billingPings[key];
+    } else {
+      const prev = state.sessions[key];
+      if (prev?.sessionId && prev.sessionId !== String(sessionId)) {
+        delete state.billingPings[key];
+      }
+      state.sessions[key] = {
+        sessionId: String(sessionId),
+        dbStartTime: dbStartTime ? String(dbStartTime) : null,
+      };
+    }
+    LocalStateStore.#write(state);
+  }
+
+  static clearSession(tableId) {
+    const state = LocalStateStore.#read();
+    const key = String(tableId);
+    let changed = false;
+    if (state.sessions[key]) {
+      delete state.sessions[key];
+      changed = true;
+    }
+    if (state.billingPings[key]) {
+      delete state.billingPings[key];
+      changed = true;
+    }
+    if (changed) {
+      LocalStateStore.#write(state);
+    }
+  }
+
+  static setBillingPing(tableId, sessionId, paymentMethod = 'cash') {
+    if (!tableId || !sessionId) return;
+    const state = LocalStateStore.#read();
+    state.billingPings[String(tableId)] = {
+      sessionId: String(sessionId),
+      paymentMethod: String(paymentMethod || 'cash'),
+      requestedAt: new Date().toISOString(),
+    };
+    LocalStateStore.#write(state);
+  }
+
+  static getBillingPing(tableId, sessionId = null) {
+    const state = LocalStateStore.#read();
+    const ping = state.billingPings[String(tableId)] || null;
+    if (!ping) return null;
+    if (sessionId && ping.sessionId !== String(sessionId)) return null;
+    return ping;
+  }
+
+  static clearBillingPing(tableId) {
+    const state = LocalStateStore.#read();
+    const key = String(tableId);
+    if (state.billingPings[key]) {
+      delete state.billingPings[key];
+      LocalStateStore.#write(state);
+    }
+  }
+
+  static setOrderSession(orderId, sessionId) {
+    if (!orderId || !sessionId) return;
+    const state = LocalStateStore.#read();
+    state.orderSessions[String(orderId)] = String(sessionId);
+    LocalStateStore.#write(state);
+  }
+
+  static getOrderSession(orderId) {
+    const state = LocalStateStore.#read();
+    return state.orderSessions[String(orderId)] || null;
+  }
+
+  static getAll() {
+    return LocalStateStore.#read();
+  }
+}

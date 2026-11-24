@@ -3,3 +3,4 @@
 /.next
 /out
 .env*.local
+.tableside-state.json

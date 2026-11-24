@@ -6,12 +6,10 @@ import ConfirmModal from './ConfirmModal';
 import RemoveModal from './RemoveModal';
 import { supabase } from '../lib/supabase/client';
 
-// Status given to a party that the front desk removes from the queue.
-// If tbl_queue only allows certain status values, change this to one of them.
 const REMOVED_STATUS = 'cancelled';
 
-// activeModal: null | 'queue-info' | 'assign' | 'confirm-assign' | 'confirm' | 'remove'
 export default function Modals({
+  user,
   activeModal,
   setActiveModal,
   selectedQueue,
@@ -58,27 +56,46 @@ export default function Modals({
     close();
   }
 
+  // Front Desk assigns queue party to AVAILABLE table(s) via TableService.seatQueueParty()
   async function handleSeat() {
     if (!selectedQueue || selectedTableIds.length === 0 || isSeating) return;
 
     setIsSeating(true);
-    const { error } = await supabase.rpc('seat_party', {
-      p_queue_id: selectedQueue.queue_id,
-      p_table_ids: selectedTableIds,
-    });
-    setIsSeating(false);
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (user?.authToken) {
+        headers['Authorization'] = `Bearer ${user.authToken}`;
+      }
+      if (user?.id) {
+        headers['x-staff-user-id'] = String(user.id);
+      }
 
-    if (error) {
-      console.error('Seat party failed:', error);
-      alert(`Could not seat ${selectedQueue.queue_number}: ${error.message}`);
+      const res = await fetch('/api/tables/seat', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          queueId: selectedQueue.queue_id,
+          tableIds: selectedTableIds,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        alert(`Could not seat ${selectedQueue.queue_number}: ${data.message || 'Failed'}`);
+        if (onQueueChanged) onQueueChanged();
+        if (onTablesChanged) onTablesChanged();
+        return;
+      }
+
       if (onQueueChanged) onQueueChanged();
       if (onTablesChanged) onTablesChanged();
-      return;
+      close();
+    } catch (err) {
+      console.error('Seat party failed:', err);
+      alert(`Could not seat ${selectedQueue.queue_number}.`);
+    } finally {
+      setIsSeating(false);
     }
-
-    if (onQueueChanged) onQueueChanged();
-    if (onTablesChanged) onTablesChanged();
-    close();
   }
 
   return (

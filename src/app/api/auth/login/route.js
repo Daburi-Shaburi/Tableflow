@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { createServerSupabase } from '../../../../lib/supabase/server';
+import { RoleGuard, STAFF_COOKIE_NAME } from '../../../../lib/tableside';
 
 export async function POST(request) {
   try {
@@ -74,17 +75,31 @@ export async function POST(request) {
       [account.first_name, account.last_name].filter(Boolean).join(' ') ||
       cred.username;
 
-    return NextResponse.json({
+    const userPayload = {
+      id: cred.user_id,
+      staffId: account.staff_id,
+      username: cred.username,
+      firstName: account.first_name || '',
+      lastName: account.last_name || '',
+      name: displayName,
+      role: account.role,
+    };
+
+    const authToken = RoleGuard.createSignedSessionToken(userPayload);
+    const response = NextResponse.json({
       user: {
-        id: cred.user_id,
-        staffId: account.staff_id,
-        username: cred.username,
-        firstName: account.first_name || '',
-        lastName: account.last_name || '',
-        name: displayName,
-        role: account.role,
+        ...userPayload,
+        authToken,
       },
     });
+    response.cookies.set(STAFF_COOKIE_NAME, authToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 12 * 60 * 60,
+    });
+
+    return response;
   } catch {
     return NextResponse.json(
       { message: 'Unable to process login right now.' },

@@ -1,0 +1,279 @@
+import QRCode from 'qrcode';
+import TableToken from '../models/TableToken';
+import TableSession from '../models/TableSession';
+import { TableAccessError } from '../security/RoleGuard';
+
+/**
+ * Service: TableService
+ * Encapsulates table configuration and lifecycle business rules:
+ * - addTable()    : Owner only. Creates an AVAILABLE table with a stable QR token.
+ * - deleteTable() : Owner only. Cannot delete a table that is OCCUPIED.
+ * - openTable()   : Front Desk only. Transitions AVAILABLE -> OCCUPIED and creates a new session ID.
+ * - closeTable()  : Front Desk only. Transitions OCCUPIED -> AVAILABLE and ends the active session.
+ */
+export default class TableService {
+  #tableRepo;
+  #roleGuard;
+
+  constructor(tableRepo, roleGuard) {
+    if (!tableRepo || !roleGuard) {
+      throw new Error('TableService requires tableRepo and roleGuard.');
+    }
+    this.#tableRepo = tableRepo;
+    this.#roleGuard = roleGuard;
+  }
+
+  /**
+   * Lists all tables ordered by table_number.
+   * @returns {Promise<import('../models/Table').default[]>}
+   */
+  async getAllTables() {
+    return await this.#tableRepo.findAll();
+  }
+
+  /**
+   * Adds a new restaurant table in AVAILABLE status with a stable random token.
+   * Role required: Owner.
+   *
+   * @param {Object} actor - Verified staff actor from RoleGuard.
+   * @param {{ capacity: number, tableNumber?: number|null }} params
+   * @returns {Promise<import('../models/Table').default>}
+   */
+  async addTable(actor, { capacity, tableNumber = null } = {}) {
+    this.#roleGuard.assertCanManageTables(actor);
+
+    const parsedCapacity = parseInt(capacity, 10);
+    if (!parsedCapacity || Number.isNaN(parsedCapacity) || parsedCapacity < 1) {
+      throw new TableAccessError('Seating capacity must be at least 1.', 400);
+    }
+
+    const token = TableToken.generate();
+    return await this.#tableRepo.create({
+      capacity: parsedCapacity,
+      tableNumber: tableNumber ? parseInt(tableNumber, 10) : null,
+      token,
+    });
+  }
+
+  /**
+   * Deletes an existing restaurant table.
+   * Role required: Owner.
+   * Business rule: Cannot delete a table that is OCCUPIED.
+   *
+   * @param {Object} actor - Verified staff actor from RoleGuard.
+   * @param {number} tableId
+   */
+  async deleteTable(actor, tableId) {
+    this.#roleGuard.assertCanManageTables(actor);
+
+    const numId = parseInt(tableId, 10);
+    if (!numId || Number.isNaN(numId)) {
+      throw new TableAccessError('Invalid table ID provided.', 400);
+    }
+
+    const table = await this.#tableRepo.findById(numId);
+    if (!table) {
+      throw new TableAccessError('Table not found.', 404);
+    }
+
+    if (table.isOccupied()) {
+      throw new TableAccessError(
+        `Cannot delete Table ${table.getTableNumber()} while it is OCCUPIED.`,
+        409
+      );
+    }
+
+    await this.#tableRepo.delete(numId);
+  }
+
+  /**
+   * Opens a table (AVAILABLE -> OCCUPIED) and starts a brand-new customer session.
+   * Role required: Front Desk.
+   *
+   * @param {Object} actor - Verified staff actor from RoleGuard.
+   * @param {number} tableId
+   * @param {{ queueId?: number|null }} [options]
+   * @returns {Promise<{ table: import('../models/Table').default, sessionId: string }>}
+   */
+  async openTable(actor, tableId, { queueId = null } = {}) {
+    this.#roleGuard.assertCanChangeTableStatus(actor);
+
+    const numId = parseInt(tableId, 10);
+    if (!numId || Number.isNaN(numId)) {
+      throw new TableAccessError('Invalid table ID provided.', 400);
+    }
+
+    const table = await this.#tableRepo.findById(numId);
+    if (!table) {
+      throw new TableAccessError('Table not found.', 404);
+    }
+
+    if (table.isOccupied()) {
+      throw new TableAccessError(
+        `Table ${table.getTableNumber()} is already OCCUPIED.`,
+        409
+      );
+    }
+
+    const newSessionId = TableSession.generateSessionId();
+    table.open(newSessionId, { queueId });
+
+    await this.#tableRepo.save(table);
+    return { table, sessionId: newSessionId };
+  }
+
+  /**
+   * Assigns a waiting queue party to one or more AVAILABLE tables, transitioning each
+   * table from AVAILABLE -> OCCUPIED via table.open() with its own new session ID.
+   * Role required: Front Desk.
+   *
+   * @param {Object} actor - Verified staff actor from RoleGuard.
+   * @param {{ queueId: number, tableIds: number[] }} params
+   * @returns {Promise<Array<{ table: import('../models/Table').default, sessionId: string }>>}
+   */
+  async seatQueueParty(actor, { queueId, tableIds }) {
+    this.#roleGuard.assertCanChangeTableStatus(actor);
+
+    const cleanQueueId = parseInt(queueId, 10);
+    if (!cleanQueueId || Number.isNaN(cleanQueueId)) {
+      throw new TableAccessError('Invalid queue ID provided.', 400);
+    }
+
+    if (!Array.isArray(tableIds) || tableIds.length === 0) {
+      throw new TableAccessError('Please select at least one table to assign.', 400);
+    }
+
+    const cleanIds = tableIds.map((id) => parseInt(id, 10)).filter((id) => id && !Number.isNaN(id));
+    if (cleanIds.length === 0) {
+      throw new TableAccessError('Invalid table selection.', 400);
+    }
+
+    const tables = await Promise.all(cleanIds.map((id) => this.#tableRepo.findById(id)));
+    for (let i = 0; i < tables.length; i++) {
+      if (!tables[i]) {
+        throw new TableAccessError(`Table ID ${cleanIds[i]} was not found.`, 404);
+      }
+      if (tables[i].isOccupied()) {
+        throw new TableAccessError(
+          `Table ${tables[i].getTableNumber()} is already OCCUPIED.`,
+          409
+        );
+      }
+    }
+
+    // Seat party in queue + tbl_Table via repository
+    await this.#tableRepo.seatQueuePartyInDb(cleanQueueId, cleanIds);
+
+    // Transition each Table domain entity via table.open() with a new session ID and persist
+    const opened = [];
+    const nowIso = new Date().toISOString();
+    for (const table of tables) {
+      const sessionId = TableSession.generateSessionId();
+      table.open(sessionId, { queueId: cleanQueueId, startTime: nowIso });
+      await this.#tableRepo.save(table);
+      opened.push({ table, sessionId });
+    }
+
+    return opened;
+  }
+
+  /**
+   * Closes a table (OCCUPIED -> AVAILABLE) and ends its current session.
+   * Role required: Front Desk.
+   *
+   * @param {Object} actor - Verified staff actor from RoleGuard.
+   * @param {number} tableId
+   * @returns {Promise<import('../models/Table').default>}
+   */
+  async closeTable(actor, tableId) {
+    this.#roleGuard.assertCanChangeTableStatus(actor);
+
+    const numId = parseInt(tableId, 10);
+    if (!numId || Number.isNaN(numId)) {
+      throw new TableAccessError('Invalid table ID provided.', 400);
+    }
+
+    const table = await this.#tableRepo.findById(numId);
+    if (!table) {
+      throw new TableAccessError('Table not found.', 404);
+    }
+
+    table.close();
+    await this.#tableRepo.save(table);
+    return table;
+  }
+
+  /**
+   * Sends a billing-out ping for an OCCUPIED table without changing its database status.
+   * Role required: Front Desk.
+   *
+   * @param {Object} actor
+   * @param {number} tableId
+   * @returns {Promise<import('../models/Table').default>}
+   */
+  async pingBillingOut(actor, tableId) {
+    this.#roleGuard.assertCanChangeTableStatus(actor);
+
+    const numId = parseInt(tableId, 10);
+    if (!numId || Number.isNaN(numId)) {
+      throw new TableAccessError('Invalid table ID provided.', 400);
+    }
+
+    const table = await this.#tableRepo.findById(numId);
+    if (!table) {
+      throw new TableAccessError('Table not found.', 404);
+    }
+
+    if (!table.isOccupied()) {
+      throw new TableAccessError(
+        `Cannot send billing-out ping: Table ${table.getTableNumber()} is not OCCUPIED.`,
+        409
+      );
+    }
+
+    table.pingBillingOut();
+    return await this.#tableRepo.save(table);
+  }
+
+  /**
+   * Generates a QR code Data URL for a table's stable /t/<token> link.
+   *
+   * @param {Object} actor - Verified staff actor from RoleGuard.
+   * @param {number} tableId
+   * @param {string} baseUrl
+   */
+  async generateQrCode(actor, tableId, baseUrl = '') {
+    this.#roleGuard.assertAuthenticatedStaff(actor);
+
+    const numId = parseInt(tableId, 10);
+    if (!numId || Number.isNaN(numId)) {
+      throw new TableAccessError('Invalid table ID.', 400);
+    }
+
+    const table = await this.#tableRepo.findById(numId);
+    if (!table) {
+      throw new TableAccessError('Table not found.', 404);
+    }
+
+    const token = await this.#tableRepo.ensureToken(table);
+    const origin = baseUrl ? baseUrl.replace(/\/$/, '') : '';
+    const url = `${origin}/t/${token}`;
+
+    const qrDataUrl = await QRCode.toDataURL(url, {
+      width: 320,
+      margin: 2,
+      color: {
+        dark: '#6b2116',
+        light: '#ffffff',
+      },
+      errorCorrectionLevel: 'M',
+    });
+
+    return {
+      table,
+      token,
+      url,
+      qrDataUrl,
+    };
+  }
+}

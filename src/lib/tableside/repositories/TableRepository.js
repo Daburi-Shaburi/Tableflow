@@ -1,0 +1,370 @@
+import crypto from 'crypto';
+import Table, { TABLE_STATUS, normalizeTableStatus } from '../models/Table';
+import TableToken from '../models/TableToken';
+import LocalStateStore from './LocalStateStore';
+
+/**
+ * Data Access Repository: TableRepository
+ * Encapsulates all database operations on tbl_Table (and queue seating RPC).
+ */
+export default class TableRepository {
+  #supabase;
+
+  constructor(supabase) {
+    if (!supabase) {
+      throw new Error('TableRepository requires a Supabase client.');
+    }
+    this.#supabase = supabase;
+  }
+
+  /**
+   * Hydrates a Table domain model from a raw tbl_Table database row,
+   * resolving its stable token, dining timer metadata, active session ID, and billing-out ping.
+   *
+   * @param {Object} row
+   * @param {Object} [cachedState]
+   * @returns {Table}
+   */
+  #hydrateRow(row, cachedState = null) {
+    const numId = Number(row.table_id);
+    const state = cachedState || LocalStateStore.getAll();
+    const key = String(numId);
+
+    // 1. Resolve stable per-table token
+    const token =
+      row.token ||
+      state.tokens[key] ||
+      TableToken.generateDeterministic(numId);
+
+    // 2. Normalize existing database status ('Available' | 'Occupied')
+    const status = normalizeTableStatus(row.table_status);
+
+    // 3. Resolve active session ID & billing-out ping when OCCUPIED; clear when AVAILABLE
+    let currentSessionId = null;
+    let billingOutPing = false;
+
+    if (status === TABLE_STATUS.AVAILABLE) {
+      if (state.sessions[key] || state.billingPings[key]) {
+        LocalStateStore.clearSession(numId);
+      }
+    } else {
+      if (row.current_session_id) {
+        currentSessionId = String(row.current_session_id);
+      } else {
+        const stored = state.sessions[key];
+        const rowStartMs = row.start_time ? new Date(row.start_time).getTime() : null;
+        const storedStartMs = stored?.dbStartTime
+          ? new Date(stored.dbStartTime).getTime()
+          : null;
+
+        const sameSitting =
+          stored?.sessionId &&
+          (!rowStartMs || !storedStartMs || Math.abs(rowStartMs - storedStartMs) <= 5000);
+
+        if (sameSitting) {
+          currentSessionId = stored.sessionId;
+        } else {
+          const hash = crypto
+            .createHash('sha256')
+            .update(`tbl_sess_${numId}_${row.start_time || Date.now()}`)
+            .digest('hex')
+            .slice(0, 16);
+          currentSessionId = `sess_${hash}`;
+          LocalStateStore.setSession(numId, currentSessionId, row.start_time || null);
+        }
+      }
+
+      const ping = state.billingPings[key];
+      if (ping && ping.sessionId === currentSessionId) {
+        billingOutPing = true;
+      }
+    }
+
+    return new Table({
+      id: numId,
+      tableNumber: row.table_number,
+      capacity: row.capacity,
+      tableStatus: status,
+      token,
+      currentSessionId,
+      startTime: row.start_time || null,
+      diningTimeLimit: row.dining_time_limit ?? 120,
+      queueId: row.queue_id ?? null,
+      billingOutPing,
+    });
+  }
+
+  /**
+   * Finds a table by its unique public URL token.
+   * @param {string} token
+   * @returns {Promise<Table|null>}
+   */
+  async findByToken(token) {
+    if (!token) return null;
+    const cleanToken = String(token).trim();
+
+    try {
+      const { data, error } = await this.#supabase
+        .from('tbl_Table')
+        .select('*')
+        .eq('token', cleanToken)
+        .maybeSingle();
+
+      if (!error && data) {
+        return this.#hydrateRow(data);
+      }
+    } catch {
+      // Fallback below when 'token' column is not yet present in tbl_Table
+    }
+
+    const allTables = await this.findAll();
+    return allTables.find((t) => t.getToken() === cleanToken) || null;
+  }
+
+  /**
+   * Finds a table by its primary key table_id.
+   * @param {number} tableId
+   * @returns {Promise<Table|null>}
+   */
+  async findById(tableId) {
+    const numId = parseInt(tableId, 10);
+    if (!numId || Number.isNaN(numId)) return null;
+
+    const { data, error } = await this.#supabase
+      .from('tbl_Table')
+      .select('*')
+      .eq('table_id', numId)
+      .maybeSingle();
+
+    if (error || !data) return null;
+    return this.#hydrateRow(data);
+  }
+
+  /**
+   * Retrieves all tables ordered by table_number.
+   * @returns {Promise<Table[]>}
+   */
+  async findAll() {
+    const { data, error } = await this.#supabase
+      .from('tbl_Table')
+      .select('*')
+      .order('table_number', { ascending: true });
+
+    if (error) {
+      throw new Error(`Failed to load tables: ${error.message}`);
+    }
+
+    const state = LocalStateStore.getAll();
+    return (data || []).map((row) => this.#hydrateRow(row, state));
+  }
+
+  /**
+   * Looks up the seated party pax count from tbl_queue if queueId is present.
+   * @param {number|null} queueId
+   * @returns {Promise<number|null>}
+   */
+  async findQueuePax(queueId) {
+    const numQueueId = parseInt(queueId, 10);
+    if (!numQueueId || Number.isNaN(numQueueId)) return null;
+
+    try {
+      const { data, error } = await this.#supabase
+        .from('tbl_queue')
+        .select('pax')
+        .eq('queue_id', numQueueId)
+        .maybeSingle();
+
+      if (error || !data || !data.pax) return null;
+      return Number(data.pax);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Creates a new AVAILABLE table with a stable token.
+   * @param {{ capacity: number, tableNumber?: number|null, token: string }} params
+   * @returns {Promise<Table>}
+   */
+  async create({ capacity, tableNumber = null, token }) {
+    let resolvedTableNumber = tableNumber;
+
+    if (!resolvedTableNumber) {
+      const { data: existingTables, error: fetchErr } = await this.#supabase
+        .from('tbl_Table')
+        .select('table_number');
+
+      if (fetchErr) {
+        throw new Error(`Failed to determine next table number: ${fetchErr.message}`);
+      }
+
+      const taken = new Set((existingTables || []).map((t) => Number(t.table_number)));
+      resolvedTableNumber = 1;
+      while (taken.has(resolvedTableNumber)) {
+        resolvedTableNumber++;
+      }
+    }
+
+    let insertResult = await this.#supabase
+      .from('tbl_Table')
+      .insert({
+        table_number: resolvedTableNumber,
+        capacity,
+        table_status: TABLE_STATUS.AVAILABLE,
+        is_active: false,
+        token,
+        current_session_id: null,
+      })
+      .select()
+      .single();
+
+    if (insertResult.error) {
+      insertResult = await this.#supabase
+        .from('tbl_Table')
+        .insert({
+          table_number: resolvedTableNumber,
+          capacity,
+          table_status: TABLE_STATUS.AVAILABLE,
+          is_active: false,
+        })
+        .select()
+        .single();
+    }
+
+    if (insertResult.error || !insertResult.data) {
+      throw new Error(
+        insertResult.error?.message || 'Failed to create table in database.'
+      );
+    }
+
+    const row = insertResult.data;
+    LocalStateStore.setToken(row.table_id, token);
+    LocalStateStore.clearSession(row.table_id);
+
+    return this.#hydrateRow({ ...row, token });
+  }
+
+  /**
+   * Persists a mutated Table domain entity (e.g., after table.open(), table.close(), or table.pingBillingOut()).
+   * Database table_status is always strictly AVAILABLE or OCCUPIED.
+   *
+   * @param {Table} table
+   * @param {{ paymentMethod?: string }} [options]
+   * @returns {Promise<Table>}
+   */
+  async save(table, { paymentMethod = 'cash' } = {}) {
+    const numId = table.getId();
+    const corePayload = {
+      table_status: table.getStatus(),
+      start_time: table.getStartTime(),
+      is_active: table.isOccupied(),
+      queue_id: table.getQueueId(),
+    };
+
+    let updateRes = await this.#supabase
+      .from('tbl_Table')
+      .update({
+        ...corePayload,
+        token: table.getToken(),
+        current_session_id: table.getCurrentSessionId(),
+      })
+      .eq('table_id', numId)
+      .select()
+      .single();
+
+    if (updateRes.error) {
+      updateRes = await this.#supabase
+        .from('tbl_Table')
+        .update(corePayload)
+        .eq('table_id', numId)
+        .select()
+        .single();
+    }
+
+    if (updateRes.error || !updateRes.data) {
+      throw new Error(
+        updateRes.error?.message || `Failed to save Table ${table.getTableNumber()}.`
+      );
+    }
+
+    const savedRow = updateRes.data;
+    if (table.getToken()) {
+      LocalStateStore.setToken(numId, table.getToken());
+    }
+
+    if (table.isOccupied() && table.getCurrentSessionId()) {
+      LocalStateStore.setSession(
+        numId,
+        table.getCurrentSessionId(),
+        savedRow.start_time || table.getStartTime()
+      );
+      if (table.hasBillingOutPing()) {
+        LocalStateStore.setBillingPing(numId, table.getCurrentSessionId(), paymentMethod);
+      } else {
+        LocalStateStore.clearBillingPing(numId);
+      }
+    } else {
+      LocalStateStore.clearSession(numId);
+    }
+
+    return this.#hydrateRow(savedRow);
+  }
+
+  /**
+   * Seats a waiting queue party onto selected tables via the existing seat_party RPC.
+   * @param {number} queueId
+   * @param {number[]} tableIds
+   */
+  async seatQueuePartyInDb(queueId, tableIds) {
+    const { error } = await this.#supabase.rpc('seat_party', {
+      p_queue_id: Number(queueId),
+      p_table_ids: tableIds.map(Number),
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Failed to seat queue party.');
+    }
+  }
+
+  /**
+   * Deletes a table by ID.
+   * @param {number} tableId
+   */
+  async delete(tableId) {
+    const numId = Number(tableId);
+    const { error } = await this.#supabase
+      .from('tbl_Table')
+      .delete()
+      .eq('table_id', numId);
+
+    if (error) {
+      throw new Error(`Failed to delete table: ${error.message}`);
+    }
+
+    LocalStateStore.deleteTable(numId);
+  }
+
+  /**
+   * Ensures a table has a stable token persisted and returns it.
+   * @param {Table} table
+   * @returns {Promise<string>}
+   */
+  async ensureToken(table) {
+    let token = table.getToken();
+    if (!token) {
+      token =
+        LocalStateStore.getToken(table.getId()) ||
+        TableToken.generateDeterministic(table.getId());
+      table.setToken(token);
+    }
+
+    LocalStateStore.setToken(table.getId(), token);
+
+    await this.#supabase
+      .from('tbl_Table')
+      .update({ token })
+      .eq('table_id', table.getId());
+
+    return token;
+  }
+}

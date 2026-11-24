@@ -38,7 +38,14 @@ export default function StaffPage() {
   }
 
   const roleKey = normalizeRole(currentUser.role);
-  const handleLogout = () => setCurrentUser(null);
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore network errors during logout cleanup
+    }
+    setCurrentUser(null);
+  };
 
   switch (roleKey) {
     case 'admin':

@@ -1,27 +1,16 @@
 import { NextResponse } from 'next/server';
-import { createServerSupabase } from '../../../lib/supabase/server';
+import { createTableManagementContext, TableAccessError } from '../../../lib/tableside';
 
-// GET /api/tables - Retrieve all tables
+/**
+ * GET /api/tables - Thin controller: retrieves all tables via TableService.
+ */
 export async function GET() {
   try {
-    const supabase = createServerSupabase();
-
-    const { data, error } = await supabase
-      .from('tbl_Table')
-      .select('table_id, table_number, capacity, table_status')
-      .order('table_number', { ascending: true });
-
-    if (error) {
-      console.error('Supabase fetch error:', error);
-      return NextResponse.json(
-        { message: 'Failed to load tables from database.', error: error.message },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({ tables: data || [] });
+    const { tableService } = createTableManagementContext();
+    const tables = await tableService.getAllTables();
+    return NextResponse.json({ tables: tables.map((t) => t.toJSON()) });
   } catch (err) {
-    console.error('Error fetching tables:', err);
+    console.error('Error in GET /api/tables:', err);
     return NextResponse.json(
       { message: 'Unable to fetch tables.', error: err.message },
       { status: 500 }
@@ -29,107 +18,31 @@ export async function GET() {
   }
 }
 
-// POST /api/tables - Add a new table
+/**
+ * POST /api/tables - Thin controller: adds a new AVAILABLE table (Owner only).
+ */
 export async function POST(request) {
   try {
     const body = await request.json().catch(() => ({}));
-    const capacity = Math.max(1, parseInt(body.capacity, 10) || 4);
+    const { tableService, roleGuard } = createTableManagementContext();
 
-    const supabase = createServerSupabase();
+    const actor = await roleGuard.authenticateRequest(request);
+    const table = await tableService.addTable(actor, {
+      capacity: body.capacity,
+      tableNumber: body.table_number ?? null,
+    });
 
-    // Determine the next table_number if not provided
-    let tableNumber = body.table_number ? parseInt(body.table_number, 10) : null;
-
-    if (!tableNumber) {
-      const { data: existingTables, error: fetchErr } = await supabase
-        .from('tbl_Table')
-        .select('table_number');
-
-      if (fetchErr) {
-        console.error('Error checking existing tables:', fetchErr);
-        return NextResponse.json(
-          { message: 'Failed to determine next table number.' },
-          { status: 500 }
-        );
-      }
-
-      const taken = new Set((existingTables || []).map((t) => Number(t.table_number)));
-      tableNumber = 1;
-      while (taken.has(tableNumber)) {
-        tableNumber++;
-      }
-    }
-
-    const { data, error } = await supabase
-      .from('tbl_Table')
-      .insert({
-        table_number: tableNumber,
-        capacity,
-        table_status: 'Available',
-        dining_time_limit: 120,
-      })
-      .select('table_id, table_number, capacity, table_status')
-      .single();
-
-    if (error) {
-      console.error('Error inserting table:', error);
-      return NextResponse.json(
-        { message: 'Failed to create table in database.', error: error.message },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json(
-      { message: 'Table created successfully', table: data },
-      { status: 201 }
-    );
+    return NextResponse.json({ table: table.toJSON() }, { status: 201 });
   } catch (err) {
-    console.error('Error creating table:', err);
-    return NextResponse.json(
-      { message: 'Unable to create table.', error: err.message },
-      { status: 500 }
-    );
-  }
-}
-
-// DELETE /api/tables?id=... or body { table_id }
-export async function DELETE(request) {
-  try {
-    const { searchParams } = new URL(request.url);
-    let tableId = searchParams.get('id') || searchParams.get('table_id');
-
-    if (!tableId) {
-      const body = await request.json().catch(() => ({}));
-      tableId = body.table_id || body.id;
-    }
-
-    if (!tableId) {
+    if (err instanceof TableAccessError) {
       return NextResponse.json(
-        { message: 'Table ID is required for deletion.' },
-        { status: 400 }
+        { message: err.message },
+        { status: err.getStatusCode() }
       );
     }
-
-    const supabase = createServerSupabase();
-
-    const { error } = await supabase
-      .from('tbl_Table')
-      .delete()
-      .eq('table_id', parseInt(tableId, 10));
-
-    if (error) {
-      console.error('Error deleting table:', error);
-      return NextResponse.json(
-        { message: 'Failed to delete table.', error: error.message },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({ message: 'Table deleted successfully.' });
-  } catch (err) {
-    console.error('Error in DELETE /api/tables:', err);
+    console.error('Error in POST /api/tables:', err);
     return NextResponse.json(
-      { message: 'Unable to delete table.', error: err.message },
+      { message: 'Unable to add table.', error: err.message },
       { status: 500 }
     );
   }

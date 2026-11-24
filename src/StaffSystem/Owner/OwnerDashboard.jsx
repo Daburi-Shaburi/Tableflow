@@ -60,7 +60,7 @@ export default function OwnerDashboard({ user, onLogout }) {
         <SalesReportView isVisible={activeView === 'report'} />
         <TransactionsView isVisible={activeView === 'transactions'} />
         <MenuManagementView isVisible={activeView === 'menu'} />
-        <TableConfigView isVisible={activeView === 'tables'} />
+        <TableConfigView user={ownerUser} isVisible={activeView === 'tables'} />
         <BackupRestoreView isVisible={activeView === 'backup'} />
         <StaffAccountsView user={ownerUser} isVisible={activeView === 'staff'} />
       </main>

@@ -1,0 +1,458 @@
+'use client';
+
+import { use, useEffect, useState, useCallback, useRef } from 'react';
+import TablesideOrderView from '../../../TablesideOrder/TablesideOrderView';
+import TableSession from '../../../lib/tableside/models/TableSession';
+
+const WARNING_MINUTES = 15;
+const DEFAULT_LIMIT_MINUTES = 120;
+
+function formatRemaining(ms) {
+  const total = Math.floor(Math.abs(ms) / 1000);
+  const h = String(Math.floor(total / 3600)).padStart(2, '0');
+  const m = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+  const s = String(total % 60).padStart(2, '0');
+  return `${ms < 0 ? '-' : ''}${h}:${m}:${s}`;
+}
+
+export default function CustomerTablesidePage({ params }) {
+  const resolvedParams = use(params);
+  const token = resolvedParams?.token;
+
+  const [loading, setLoading] = useState(true);
+  const [invalidToken, setInvalidToken] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [tableData, setTableData] = useState(null);
+  const [session, setSession] = useState(null);
+  const [cart, setCart] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [toastText, setToastText] = useState('');
+  const [now, setNow] = useState(() => Date.now());
+
+  const activeSessionIdRef = useRef(null);
+
+  const showToast = useCallback((msg) => {
+    setToastText(msg);
+    setTimeout(() => {
+      setToastText('');
+    }, 3000);
+  }, []);
+
+  // Synchronizes browser state & localStorage with authoritative server table/session state
+  const applyServerPayload = useCallback(
+    (data) => {
+      setTableData(data);
+      setInvalidToken(false);
+
+      // AVAILABLE: table is on standby -> clear any old browser session/cart; no menu, no ordering
+      if (!data.isOccupied || !data.sessionId) {
+        TableSession.syncWithServer(token, null);
+        activeSessionIdRef.current = null;
+        setSession(null);
+        setCart([]);
+        setOrders([]);
+        return;
+      }
+
+      // OCCUPIED: synchronize browser session with server's current sessionId
+      setOrders(data.orders || []);
+
+      if (activeSessionIdRef.current !== data.sessionId) {
+        const synced = TableSession.syncWithServer(token, data.sessionId, data.table.id);
+        activeSessionIdRef.current = data.sessionId;
+        setSession(synced);
+        setCart(synced ? synced.getCart() : []);
+      }
+    },
+    [token]
+  );
+
+  const loadData = useCallback(async () => {
+    if (!token) {
+      setInvalidToken(true);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/tableside/${token}`, { cache: 'no-store' });
+      const data = await res.json();
+
+      if (!res.ok || !data.valid) {
+        TableSession.clearStorage(token);
+        activeSessionIdRef.current = null;
+        setInvalidToken(true);
+        setErrorMessage(data.message || 'Invalid table link.');
+        return;
+      }
+
+      applyServerPayload(data);
+    } catch (err) {
+      console.error('Error loading tableside data:', err);
+      setInvalidToken(true);
+      setErrorMessage('Unable to load table information. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, [token, applyServerPayload]);
+
+  useEffect(() => {
+    let ignore = false;
+
+    async function init() {
+      if (!token) {
+        setInvalidToken(true);
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/tableside/${token}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (ignore) return;
+
+        if (!res.ok || !data.valid) {
+          TableSession.clearStorage(token);
+          activeSessionIdRef.current = null;
+          setInvalidToken(true);
+          setErrorMessage(data.message || 'Invalid table link.');
+          return;
+        }
+
+        applyServerPayload(data);
+      } catch (err) {
+        if (!ignore) {
+          console.error('Error loading tableside data:', err);
+          setInvalidToken(true);
+          setErrorMessage('Unable to load table information. Please try again.');
+        }
+      } finally {
+        if (!ignore) {
+          setLoading(false);
+        }
+      }
+    }
+
+    init();
+
+    // Keep table status, timer start_time, and session synchronized
+    const poll = setInterval(() => {
+      if (!ignore) {
+        loadData();
+      }
+    }, 6000);
+
+    // 1-second live countdown tick matching Front Desk
+    const tick = setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+
+    return () => {
+      ignore = true;
+      clearInterval(poll);
+      clearInterval(tick);
+    };
+  }, [token, applyServerPayload, loadData]);
+
+  // Cart operations (persisted per active sessionId in localStorage)
+  const handleAddToCart = (menuItem, quantity) => {
+    if (!session || !tableData?.isOccupied) return;
+    const updatedCart = session.addItem(menuItem, quantity);
+    session.saveToStorage();
+    setCart([...updatedCart]);
+    showToast(`Added ${quantity}x ${menuItem.item_name} to cart.`);
+  };
+
+  const handleUpdateCartQuantity = (menuItemId, quantity) => {
+    if (!session || !tableData?.isOccupied) return;
+    const updatedCart = session.updateQuantity(menuItemId, quantity);
+    session.saveToStorage();
+    setCart([...updatedCart]);
+  };
+
+  const handleRemoveFromCart = (menuItemId) => {
+    if (!session || !tableData?.isOccupied) return;
+    const updatedCart = session.removeItem(menuItemId);
+    session.saveToStorage();
+    setCart([...updatedCart]);
+  };
+
+  // Submit order (server enforces OCCUPIED status and matching active sessionId)
+  const handlePlaceOrder = async () => {
+    if (!session || !tableData?.isOccupied) {
+      await loadData();
+      return false;
+    }
+
+    if (cart.length === 0) {
+      alert('Your cart is empty.');
+      return false;
+    }
+
+    try {
+      const res = await fetch(`/api/tableside/${token}/order`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: cart,
+          sessionId: session.getSessionId(),
+        }),
+      });
+
+      const result = await res.json();
+
+      if (!res.ok || !result.success) {
+        alert(result.message || 'Failed to place order.');
+        if (result.notOccupied || result.sessionExpired) {
+          await loadData();
+        }
+        return false;
+      }
+
+      session.clearCart();
+      session.saveToStorage();
+      setCart([]);
+
+      await loadData();
+      showToast('Order placed successfully! Kitchen has been notified.');
+      return true;
+    } catch (err) {
+      console.error('Order submission error:', err);
+      alert('Network error while placing order. Please try again.');
+      return false;
+    }
+  };
+
+  // Send Bill Out ping to Front Desk / Cashier without changing database table_status
+  const handleRequestBillOut = async (paymentMethod) => {
+    if (!session || !tableData?.isOccupied) {
+      await loadData();
+      return false;
+    }
+
+    try {
+      const res = await fetch(`/api/tableside/${token}/bill-out`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: session.getSessionId(),
+          paymentMethod,
+        }),
+      });
+
+      const result = await res.json();
+      if (!res.ok || !result.success) {
+        alert(result.message || 'Unable to send bill out request.');
+        if (result.notOccupied || result.sessionExpired) {
+          await loadData();
+        }
+        return false;
+      }
+
+      await loadData();
+      return true;
+    } catch (err) {
+      console.error('Bill out ping error:', err);
+      alert('Network error while requesting bill out. Please try again.');
+      return false;
+    }
+  };
+
+  // 1. Loading State
+  if (loading) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#fdf4e4',
+          color: '#6b2116',
+          fontFamily: 'Inter, sans-serif',
+          padding: '24px',
+          textAlign: 'center',
+        }}
+      >
+        <h2 style={{ fontSize: '1.4rem', fontWeight: 700 }}>Connecting to Table...</h2>
+        <p style={{ color: '#8a7468', marginTop: '8px' }}>
+          Checking table status.
+        </p>
+      </div>
+    );
+  }
+
+  // 2. Invalid Table Link
+  if (invalidToken || !tableData) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#fdf4e4',
+          color: '#2a1a14',
+          fontFamily: 'Inter, sans-serif',
+          padding: '24px',
+          textAlign: 'center',
+        }}
+      >
+        <div
+          style={{
+            maxWidth: '460px',
+            width: '100%',
+            backgroundColor: '#ffffff',
+            borderRadius: '16px',
+            padding: '40px 32px',
+            boxShadow: '0 4px 20px rgba(90, 40, 20, 0.15)',
+            border: '1px solid #ebd9c3',
+          }}
+        >
+          <h1
+            style={{
+              fontSize: '1.6rem',
+              fontWeight: 800,
+              color: '#6b2116',
+              marginBottom: '12px',
+            }}
+          >
+            Invalid table link
+          </h1>
+          <p
+            style={{
+              fontSize: '0.98rem',
+              color: '#8a7468',
+              lineHeight: 1.6,
+              marginBottom: '24px',
+            }}
+          >
+            {errorMessage || 'Please check your QR code or ask staff for assistance.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // 3. Table is AVAILABLE (Standby): show ONLY the standby message — no menu, no ordering
+  if (!tableData.isOccupied) {
+    return (
+      <div
+        id="table-standby-screen"
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#fdf4e4',
+          color: '#2a1a14',
+          fontFamily: 'Inter, sans-serif',
+          padding: '24px',
+          textAlign: 'center',
+        }}
+      >
+        <div
+          style={{
+            maxWidth: '460px',
+            width: '100%',
+            backgroundColor: '#ffffff',
+            borderRadius: '16px',
+            padding: '40px 32px',
+            boxShadow: '0 4px 20px rgba(90, 40, 20, 0.12)',
+            border: '1px solid #ebd9c3',
+          }}
+        >
+          <p
+            style={{
+              fontSize: '0.88rem',
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              letterSpacing: '0.08em',
+              color: '#9b4733',
+              margin: '0 0 10px',
+            }}
+          >
+            Table {tableData.table.table_number}
+          </p>
+          <h1
+            style={{
+              fontSize: '1.35rem',
+              fontWeight: 700,
+              color: '#6b2116',
+              lineHeight: 1.5,
+              margin: 0,
+            }}
+          >
+            Your table is not open yet. Please wait for staff.
+          </h1>
+        </div>
+      </div>
+    );
+  }
+
+  // 4. Table is OCCUPIED: compute live remaining dining time from tbl_Table.start_time
+  const limitMin =
+    tableData.table.dining_time_limit > 0
+      ? tableData.table.dining_time_limit
+      : DEFAULT_LIMIT_MINUTES;
+  const remainingMs = tableData.table.start_time
+    ? new Date(tableData.table.start_time).getTime() + limitMin * 60000 - now
+    : limitMin * 60000;
+  const remainingTime = formatRemaining(remainingMs);
+  const timerState =
+    remainingMs <= 0
+      ? 'over'
+      : remainingMs <= WARNING_MINUTES * 60000
+        ? 'warning'
+        : 'normal';
+  const warningMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
+
+  return (
+    <>
+      <TablesideOrderView
+        tableNumber={tableData.table.table_number}
+        paxCount={tableData.paxCount || tableData.table.capacity}
+        remainingTime={remainingTime}
+        timerState={timerState}
+        warningMinutes={warningMinutes}
+        table={tableData.table}
+        isClosed={remainingMs <= 0}
+        billingOutRequested={Boolean(tableData.table.billing_out_ping)}
+        menu={tableData.menu || []}
+        orders={orders}
+        cart={cart}
+        onAddToCart={handleAddToCart}
+        onUpdateCartQuantity={handleUpdateCartQuantity}
+        onRemoveFromCart={handleRemoveFromCart}
+        onPlaceOrder={handlePlaceOrder}
+        onRequestBillOut={handleRequestBillOut}
+        onRefreshData={loadData}
+      />
+
+      {toastText && (
+        <div
+          className="toast toast--show"
+          style={{
+            position: 'fixed',
+            bottom: '24px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            backgroundColor: 'rgba(42, 26, 20, 0.92)',
+            color: '#fff',
+            padding: '12px 24px',
+            borderRadius: '999px',
+            fontSize: '0.95rem',
+            fontWeight: 500,
+            zIndex: 9999,
+            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.25)',
+          }}
+        >
+          {toastText}
+        </div>
+      )}
+    </>
+  );
+}
