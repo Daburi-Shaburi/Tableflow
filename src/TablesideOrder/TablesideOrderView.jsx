@@ -1,5 +1,6 @@
 'use client';
 
+import { supabase } from '../lib/supabase/client';
 import { useState, useMemo } from 'react';
 import './order.css';
 import './order-responsive.css';
@@ -43,7 +44,7 @@ export default function TablesideOrderView({
   remainingTime = '2:00:00',
   timerState = 'normal',
   warningMinutes = 15,
-  table: _table = null,
+  table = null,
   isClosed = false,
   billingOutRequested = false,
   menu = [],
@@ -145,6 +146,41 @@ export default function TablesideOrderView({
       }
     } finally {
       setSubmittingOrder(false);
+    }
+  };
+
+  const handleRequestAssistance = async () => {
+    try {
+      if (!table?.table_id) {
+        alert('Table information not found.');
+        return;
+      }
+
+      const { error } = await supabase
+        .from('tbl_AssistanceRequest')
+        .insert({
+          table_id: table.table_id,
+          request_type: 'Assistance',
+          status: 'Pending',
+        });
+
+      if (error) {
+        console.error(error);
+
+        alert(
+          error.message || 'Unable to send assistance request.'
+        );
+
+        return;
+      }
+
+      setActiveModal('assist-done');
+    } catch (err) {
+      console.error(err);
+
+      alert(
+        'Network error while requesting assistance.'
+      );
     }
   };
 
@@ -893,7 +929,7 @@ export default function TablesideOrderView({
                 type="button"
                 className="button button--primary"
                 id="assist-yes-button"
-                onClick={() => setActiveModal('assist-done')}
+                onClick={handleRequestAssistance}
               >
                 Yes, Request Assistance
               </button>

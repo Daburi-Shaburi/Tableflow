@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
+import { supabase } from '../../lib/supabase/client';
 import '../../style/frontdesk.css';
 import '../../style/waiter.css';
 import '../../style/waiter-responsive.css';
@@ -6,6 +7,85 @@ import '../../style/waiter-responsive.css';
 export default function WaiterDashboard({ onLogout }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // null | 'view-orders' | 'confirm-done' | 'remove-item' | 'confirm-logout' | 'confirm-assistance'
+  const [addonOrders, setAddonOrders] = useState([]);
+  const [assistanceRequests, setAssistanceRequests] = useState([]);
+
+  const loadWaiterData = useCallback(async () => {
+    try {
+      const { data: orders, error: orderError } = await supabase
+        .from('tbl_Order')
+        .select('*')
+        .eq('order_type', 'Add-on')
+        .eq('status', 'Pending')
+        .order('created_on', { ascending: true });
+
+      console.log('ADDON ORDERS:', orders);
+      console.log('ADDON ERROR:', orderError);
+
+      const { data: requests, error: requestError } = await supabase
+        .from('tbl_AssistanceRequest')
+        .select('*');
+
+      console.log('REQUESTS:', requests);
+      console.log('REQUEST ERROR:', requestError);
+      console.log('ADDON ORDERS:', orders);
+
+      setAddonOrders(orders || []);
+      setAssistanceRequests(requests || []);
+    } catch (err) {
+      console.error(err);
+    }
+  }, []);
+  useEffect(() => {
+  loadWaiterData();
+
+  const orderChannel = supabase
+    .channel('waiter-orders')
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'tbl_Order',
+      },
+      (payload) => {
+        console.log('ORDER EVENT:', payload);
+        loadWaiterData();
+      }
+    )
+    .subscribe((status) => {
+      console.log('ORDER CHANNEL STATUS:', status);
+    });
+
+  const assistanceChannel = supabase
+    .channel('waiter-assistance')
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'tbl_AssistanceRequest',
+      },
+      (payload) => {
+        console.log('ASSISTANCE EVENT:', payload);
+        loadWaiterData();
+      }
+    )
+    .subscribe((status) => {
+      console.log('ASSISTANCE CHANNEL STATUS:', status);
+    });
+
+  // Refresh every 3 seconds even if realtime fails
+  const poll = setInterval(() => {
+    loadWaiterData();
+  }, 3000);
+
+  return () => {
+    supabase.removeChannel(orderChannel);
+    supabase.removeChannel(assistanceChannel);
+    clearInterval(poll);
+  };
+}, [loadWaiterData]);
 
   return (
     <div className="fd-page">
@@ -162,13 +242,66 @@ export default function WaiterDashboard({ onLogout }) {
                 Add-ons Orders
               </div>
               <span className="pill" id="addons-count">
-                0 orders
+                {addonOrders.length} orders
               </span>
             </div>
             <p className="panel-hint">
               Here are the customer&apos;s requested additional items.
             </p>
-            <div id="addons-list" />
+            <div id="addons-list">
+              {addonOrders.length === 0 ? (
+                <p>No pending add-on orders.</p>
+              ) : (
+                addonOrders.map((order) => (
+                  <div
+                    key={order.order_id}
+                    className="card"
+                    style={{
+                      border: '1px solid #ddd',
+                      borderRadius: '10px',
+                      padding: '12px',
+                      marginBottom: '10px',
+                      background: '#fff',
+                    }}
+                  >
+                    <h4>Table {order.table_id}</h4>
+
+                    <p>
+                      <strong>Order ID:</strong> {order.order_id}
+                    </p>
+
+                    <p>
+                      <strong>Type:</strong> {order.order_type}
+                    </p>
+
+                    <p>
+                      <strong>Status:</strong> {order.status}
+                    </p>
+
+                    <button
+                      className="button button--primary"
+                      onClick={async () => {
+                        const { error } = await supabase
+                          .from('tbl_Order')
+                          .update({
+                            status: 'Completed',
+                          })
+                          .eq('order_id', order.order_id);
+
+                        if (error) {
+                          alert(error.message);
+                          return;
+                        }
+
+                        loadWaiterData();
+                      }}
+                    >
+                      Mark Done
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
           </section>
 
           <section className="panel">
@@ -180,13 +313,60 @@ export default function WaiterDashboard({ onLogout }) {
                 Tables Needing Assistance
               </div>
               <span className="pill" id="assistance-count">
-                0 tables
+                {assistanceRequests.length} tables
               </span>
             </div>
             <p className="panel-hint">
               Staff assistance is requested for these tables.
             </p>
-            <div id="assistance-list" />
+            <div id="assistance-list">
+              {assistanceRequests.length === 0 ? (
+                <p>No assistance requests.</p>
+              ) : (
+                assistanceRequests.map((request) => (
+                  <div
+                    key={request.request_id}
+                    className="card"
+                    style={{
+                      border: '1px solid #ddd',
+                      borderRadius: '10px',
+                      padding: '12px',
+                      marginBottom: '10px',
+                      background: '#fff',
+                    }}
+                  >
+                    <h4>Table {request.table_id}</h4>
+
+                    <p>
+                      <strong>Request:</strong> {request.request_type}
+                    </p>
+
+                    <p>
+                      <strong>Status:</strong> {request.status}
+                    </p>
+
+                    <button
+                      className="button button--primary"
+                      onClick={async () => {
+                        const { error } = await supabase
+                          .from('tbl_AssistanceRequest')
+                          .delete()
+                          .eq('request_id', request.request_id);
+
+                        if (error) {
+                          alert(error.message);
+                          return;
+                        }
+
+                        loadWaiterData();
+                      }}
+                    >
+                      Resolve
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
           </section>
         </div>
       </main>
