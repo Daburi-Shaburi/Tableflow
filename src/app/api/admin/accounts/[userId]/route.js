@@ -131,6 +131,45 @@ export async function PATCH(request, context) {
 
     const isRoleChanging = nextRole !== currentTargetRole;
 
+    // 3. Handle account deactivation if requested
+    if (body.action === 'deactivate' || body.isActive === false) {
+      if (Number(targetAccount.user_id) === parsedActorUserId) {
+        return NextResponse.json(
+          { message: 'You cannot deactivate your own account.' },
+          { status: 400 }
+        );
+      }
+
+      if (
+        (currentTargetRole === 'Admin' || currentTargetRole === 'Owner') &&
+        !isActorOwner
+      ) {
+        return NextResponse.json(
+          { message: 'Only the Owner can deactivate Admin or Owner accounts.' },
+          { status: 403 }
+        );
+      }
+
+      const { error: deactError } = await supabase
+        .from('tbl_UserCredentials')
+        .update({ is_active: false })
+        .eq('user_id', targetAccount.user_id);
+
+      if (deactError) {
+        console.error('PATCH deactivate error:', deactError);
+        return NextResponse.json(
+          { message: 'Failed to deactivate account.' },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({
+        message: 'Account deactivated successfully.',
+        user_id: targetAccount.user_id,
+        is_active: false,
+      });
+    }
+
     // 3. Enforce Policy #4: Admin/Owner roles are promotion-only and Owner-gated
     if ((nextRole === 'Admin' || nextRole === 'Owner') && !isActorOwner) {
       return NextResponse.json(
