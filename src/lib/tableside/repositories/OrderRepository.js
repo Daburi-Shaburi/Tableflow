@@ -2,6 +2,19 @@ import Order from '../models/Order';
 import OrderItem from '../models/OrderItem';
 import LocalStateStore from './LocalStateStore';
 
+// tbl_InventoryTransaction.adjustment_type is limited by a CHECK constraint to 'Add' / 'Deduct'.
+const DEDUCT_REASON = 'Deduct';
+const MAX_DEDUCT_RETRIES = 3;
+
+const round = (n) => Math.round(Number(n) * 1000) / 1000;
+
+function getInventoryStatus(qty, threshold) {
+  const q = Number(qty);
+  if (q <= 0) return 'Out of Stock';
+  if (q <= Number(threshold)) return 'Low Stock';
+  return 'In Stock';
+}
+
 /**
  * Data Access Repository: OrderRepository
  * Encapsulates all database interactions for orders and order items,
@@ -102,7 +115,15 @@ export default class OrderRepository {
       throw new Error(itemsError.message || 'Failed to record order items in database.');
     }
 
-    // 3. Assemble and return Order domain entity
+    // 3. Deduct inventory. The order is already saved, so a stock problem must never
+    //    make createOrder fail; errors are logged instead.
+    try {
+      await this.#deductInventory(items);
+    } catch (err) {
+      console.error('OrderRepository: inventory deduction failed:', err);
+    }
+
+    // 4. Assemble and return Order domain entity
     const orderItems = (insertedItems || []).map((row, idx) => {
       const original = items[idx] || {};
       return new OrderItem({
@@ -124,6 +145,99 @@ export default class OrderRepository {
       createdOn: orderData.created_on,
       items: orderItems,
     });
+  }
+
+  /**
+   * Deducts stock for the ordered menu items. Quantities are merged per menu item
+   * and per inventory record first, so duplicates are handled in one update.
+   */
+  async #deductInventory(items) {
+    const perMenuItem = new Map();
+    for (const item of items) {
+      const id = Number(item.menu_item_id);
+      perMenuItem.set(id, (perMenuItem.get(id) || 0) + (Number(item.quantity) || 1));
+    }
+
+    const { data: menuRows, error } = await this.#supabase
+      .from('tbl_MenuItem')
+      .select('menu_item_id, inventory_id')
+      .in('menu_item_id', [...perMenuItem.keys()]);
+
+    if (error) {
+      console.error('Inventory deduction: could not load menu items:', error.message);
+      return;
+    }
+
+    // Several menu items may share one inventory record
+    const perInventory = new Map();
+    for (const row of menuRows || []) {
+      if (!row.inventory_id) continue;
+      const qty = perMenuItem.get(row.menu_item_id) || 0;
+      perInventory.set(row.inventory_id, (perInventory.get(row.inventory_id) || 0) + qty);
+    }
+
+    for (const [inventoryId, needed] of perInventory) {
+      await this.#deductOne(inventoryId, needed);
+    }
+  }
+
+  /**
+   * Compare-and-swap deduction: the update only applies if the quantity is still the
+   * value we read, otherwise it re-reads and retries, so concurrent orders can't
+   * overwrite each other. Stock is clamped at 0 and the history logs what was
+   * actually deducted.
+   */
+  async #deductOne(inventoryId, needed, attempt = 0) {
+    const { data: inv, error } = await this.#supabase
+      .from('tbl_Inventory')
+      .select('*')
+      .eq('inventory_id', inventoryId)
+      .single();
+
+    if (error || !inv) {
+      console.error('Inventory deduction: inventory not found:', inventoryId, error?.message);
+      return;
+    }
+
+    const oldQty = Number(inv.quantity);
+    const deducted = Math.min(oldQty, needed);
+    if (deducted <= 0) return; // already out of stock
+
+    const newQty = round(oldQty - deducted);
+
+    const { data: updated, error: updateError } = await this.#supabase
+      .from('tbl_Inventory')
+      .update({
+        quantity: newQty,
+        status: getInventoryStatus(newQty, inv.low_stock_threshold),
+        last_updated_at: new Date().toISOString(),
+      })
+      .eq('inventory_id', inventoryId)
+      .eq('quantity', inv.quantity)
+      .select('inventory_id');
+
+    if (updateError) {
+      console.error('Inventory deduction: update failed:', updateError.message);
+      return;
+    }
+
+    if (!updated || updated.length === 0) {
+      if (attempt < MAX_DEDUCT_RETRIES) {
+        return this.#deductOne(inventoryId, needed, attempt + 1);
+      }
+      console.error('Inventory deduction: gave up after repeated conflicts for', inventoryId);
+      return;
+    }
+
+    const { error: txError } = await this.#supabase.from('tbl_InventoryTransaction').insert({
+      inventory_id: inventoryId,
+      adjustment_type: DEDUCT_REASON,
+      quantity_change: -deducted,
+    });
+
+    if (txError) {
+      console.error('Inventory deduction: history insert failed:', txError.message, txError.code);
+    }
   }
 
   /**

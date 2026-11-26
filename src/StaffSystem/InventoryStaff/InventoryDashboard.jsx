@@ -1,12 +1,278 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { supabase } from '../../lib/supabase/client';
 import '../../style/frontdesk.css';
 import '../../style/inventory.css';
 import '../../style/inventory-responsive.css';
+
+// ---- Config -------------------------------------------------------------
+// Change this if tbl_InventoryTransaction has a CHECK constraint on adjustment_type.
+const INITIAL_STOCK_REASON = 'Initial Stock';
+const LOW_STOCK_RATIO = 0.25; // low stock = 25% or less of the full stock level
+const HISTORY_LIMIT = 200;
+
+function getStatus(qty, threshold) {
+  const q = Number(qty);
+  if (q <= 0) return 'Out of Stock';
+  if (q <= Number(threshold)) return 'Low Stock';
+  return 'In Stock';
+}
+
+const EMPTY_FORM = { menuItemId: '', qty: '', expiry: '' };
 
 export default function InventoryDashboard({ onLogout }) {
   const [activeView, setActiveView] = useState('inventory'); // 'inventory' | 'add' | 'history'
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+  const [inventory, setInventory] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [menuItems, setMenuItems] = useState([]);
+
+  // Add Item form
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+
+  // Toasts
+  const [toasts, setToasts] = useState([]);
+  const toastId = useRef(0);
+
+  const showToast = useCallback((message, type = 'success') => {
+    const id = ++toastId.current;
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3500);
+  }, []);
+
+  // ---- Loaders ------------------------------------------------------------
+  const loadInventory = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('tbl_Inventory')
+      .select('*')
+      .order('item_name');
+
+    if (error) {
+      console.error(error);
+      return;
+    }
+    setInventory(data || []);
+  }, []);
+
+  const loadHistory = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('tbl_InventoryTransaction')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(HISTORY_LIMIT);
+
+    if (error) {
+      console.error(error);
+      return;
+    }
+    setHistory(data || []);
+  }, []);
+
+  const loadMenuItems = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('tbl_MenuItem')
+      .select('*')
+      .order('item_name');
+
+    if (error) {
+      console.error(error);
+      return;
+    }
+    setMenuItems(data || []);
+  }, []);
+
+  useEffect(() => {
+    loadInventory();
+    loadHistory();
+    loadMenuItems();
+
+    const poll = setInterval(() => {
+      loadInventory();
+      loadHistory();
+    }, 3000);
+
+    return () => clearInterval(poll);
+  }, [loadInventory, loadHistory, loadMenuItems]);
+
+  // ---- Derived data -------------------------------------------------------
+  // Menu items that are not yet tracked in inventory
+  const availableMenuItems = useMemo(
+    () => menuItems.filter((m) => !m.inventory_id),
+    [menuItems]
+  );
+
+  const selectedMenuItem = useMemo(
+    () => menuItems.find((m) => String(m.menu_item_id) === String(form.menuItemId)) || null,
+    [menuItems, form.menuItemId]
+  );
+
+  const menuByInventoryId = useMemo(() => {
+    const map = new Map();
+    menuItems.forEach((m) => {
+      if (m.inventory_id) map.set(m.inventory_id, m);
+    });
+    return map;
+  }, [menuItems]);
+
+  const getCategory = (m) => m?.category ?? m?.category_name ?? '';
+  const getUnit = (m) => m?.unit ?? 'pcs';
+
+  // History rows with item name and the stock level AFTER each change.
+  // Works backwards from the current quantity, so no extra DB column is needed
+  // (as long as every stock change is logged in tbl_InventoryTransaction).
+  const historyRows = useMemo(() => {
+    const inventoryById = new Map(inventory.map((i) => [i.inventory_id, i]));
+    const running = new Map(inventory.map((i) => [i.inventory_id, Number(i.quantity)]));
+
+    return history.map((record) => {
+      const item = inventoryById.get(record.inventory_id);
+      const change = Number(record.quantity_change);
+      let after = null;
+
+      if (running.has(record.inventory_id)) {
+        after = running.get(record.inventory_id);
+        running.set(record.inventory_id, after - change);
+      }
+
+      return {
+        ...record,
+        itemName: item?.item_name || `Item #${record.inventory_id}`,
+        unit: item?.unit || '',
+        newStock: after,
+      };
+    });
+  }, [history, inventory]);
+
+  // ---- Actions ------------------------------------------------------------
+  const handleAddStock = async (item, amount) => {
+    const newQty = Number(item.quantity) + amount;
+    const status = getStatus(newQty, item.low_stock_threshold);
+
+    const { error } = await supabase
+      .from('tbl_Inventory')
+      .update({
+        quantity: newQty,
+        status,
+        last_updated_at: new Date().toISOString(),
+      })
+      .eq('inventory_id', item.inventory_id);
+
+    if (error) {
+      showToast(error.message, 'error');
+      return;
+    }
+
+    const { error: txError } = await supabase.from('tbl_InventoryTransaction').insert({
+      inventory_id: item.inventory_id,
+      adjustment_type: 'Restock',
+      quantity_change: amount,
+    });
+
+    if (txError) {
+      console.error('History insert failed:', txError.message, txError.code, txError.details, txError.hint);
+      showToast(`History not recorded: ${txError.message}`, 'error');
+    }
+
+    loadInventory();
+    loadHistory();
+  };
+
+  const updateField = (field, value) => {
+    setForm((prev) => ({ ...prev, [field]: value }));
+    setErrors((prev) => ({ ...prev, [field]: '' }));
+  };
+
+  const handleQtyChange = (e) => {
+    // digits and a single decimal point only
+    let v = e.target.value.replace(/[^0-9.]/g, '');
+    const firstDot = v.indexOf('.');
+    if (firstDot !== -1) {
+      v = v.slice(0, firstDot + 1) + v.slice(firstDot + 1).replace(/\./g, '');
+    }
+    updateField('qty', v);
+  };
+
+  const resetForm = () => {
+    setForm(EMPTY_FORM);
+    setErrors({});
+  };
+
+  const validateForm = () => {
+    const next = {};
+    if (!form.menuItemId) next.menuItemId = 'Select a menu item.';
+
+    const qty = Number(form.qty);
+    if (!form.qty) next.qty = 'Enter the initial stock.';
+    else if (!Number.isFinite(qty) || qty <= 0) next.qty = 'Stock must be greater than 0.';
+
+    if (form.expiry) {
+      const today = new Date().toISOString().slice(0, 10);
+      if (form.expiry < today) next.expiry = 'Expiry date cannot be in the past.';
+    }
+
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
+
+  const handleAddItemSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting || !validateForm()) return;
+
+    setSubmitting(true);
+    const qty = Number(form.qty);
+    const threshold = qty * LOW_STOCK_RATIO;
+
+    try {
+      // 1. Create the inventory record
+      const { data: created, error: invError } = await supabase
+        .from('tbl_Inventory')
+        .insert({
+          item_name: selectedMenuItem.item_name,
+          quantity: qty,
+          unit: getUnit(selectedMenuItem),
+          expiration: form.expiry || null,
+          low_stock_threshold: threshold,
+          status: getStatus(qty, threshold),
+          last_updated_at: new Date().toISOString(),
+        })
+        .select()
+        .single();
+
+      if (invError || !created) throw new Error(invError?.message || 'Failed to add item.');
+
+      // 2. Link the menu item to it (so orders deduct from this stock)
+      const { error: linkError } = await supabase
+        .from('tbl_MenuItem')
+        .update({ inventory_id: created.inventory_id })
+        .eq('menu_item_id', selectedMenuItem.menu_item_id);
+
+      if (linkError) {
+        // best-effort rollback so we don't leave an orphan inventory row
+        await supabase.from('tbl_Inventory').delete().eq('inventory_id', created.inventory_id);
+        throw new Error(linkError.message);
+      }
+
+      // 3. Record the opening stock in history
+      const { error: txError } = await supabase.from('tbl_InventoryTransaction').insert({
+        inventory_id: created.inventory_id,
+        adjustment_type: INITIAL_STOCK_REASON,
+        quantity_change: qty,
+      });
+      if (txError) console.error('History insert failed:', txError);
+
+      showToast(`${selectedMenuItem.item_name} added to inventory.`);
+      resetForm();
+      await Promise.all([loadInventory(), loadHistory(), loadMenuItems()]);
+      setActiveView('inventory');
+    } catch (err) {
+      console.error(err);
+      showToast(err.message || 'Something went wrong.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <div className="fd-page inventory-page">
@@ -65,11 +331,12 @@ export default function InventoryDashboard({ onLogout }) {
         hidden={!drawerOpen}
         onClick={() => setDrawerOpen(false)}
       />
-      <nav 
-      className={`drawer ${drawerOpen ? 'drawer--open' : ''}`} 
-      id="drawer" 
-      aria-label="Inventory menu" 
-      aria-hidden={!drawerOpen}>
+      <nav
+        className={`drawer ${drawerOpen ? 'drawer--open' : ''}`}
+        id="drawer"
+        aria-label="Inventory menu"
+        aria-hidden={!drawerOpen}
+      >
         <div className="drawer-header">
           <div>
             <p className="drawer-name">UNLTD 199</p>
@@ -169,19 +436,19 @@ export default function InventoryDashboard({ onLogout }) {
           <div className="stat-grid stat-grid--4">
             <div className="stat-card stat-card--filter" data-filter="all" role="button" tabIndex={0} aria-label="Show all items">
               <span className="stat-icon"><svg className="icon"><use href="#icon-layers" /></svg></span>
-              <div><p className="stat-label">Total Items</p><p className="stat-number" id="stat-total">0</p></div>
+              <div><p className="stat-label">Total Items</p><p className="stat-number" id="stat-total">{inventory.length}</p></div>
             </div>
             <div className="stat-card stat-card--filter" data-filter="in" role="button" tabIndex={0} aria-label="Show items in stock">
               <span className="stat-icon stat-icon--available"><svg className="icon"><use href="#icon-check" /></svg></span>
-              <div><p className="stat-label">In Stock</p><p className="stat-number" id="stat-in">0</p></div>
+              <div><p className="stat-label">In Stock</p><p className="stat-number" id="stat-in">{inventory.filter((i) => i.status === 'In Stock').length}</p></div>
             </div>
             <div className="stat-card stat-card--warning stat-card--filter" data-filter="low" role="button" tabIndex={0} aria-label="Show low stock items">
               <span className="stat-icon stat-icon--warning"><svg className="icon"><use href="#icon-alert" /></svg></span>
-              <div><p className="stat-label">Low Stock</p><p className="stat-number" id="stat-low">0</p></div>
+              <div><p className="stat-label">Low Stock</p><p className="stat-number" id="stat-low">{inventory.filter((i) => i.status === 'Low Stock').length}</p></div>
             </div>
             <div className="stat-card stat-card--danger stat-card--filter" data-filter="out" role="button" tabIndex={0} aria-label="Show out of stock items">
               <span className="stat-icon stat-icon--danger"><svg className="icon"><use href="#icon-x-circle" /></svg></span>
-              <div><p className="stat-label">Out of Stock</p><p className="stat-number" id="stat-out">0</p></div>
+              <div><p className="stat-label">Out of Stock</p><p className="stat-number" id="stat-out">{inventory.filter((i) => i.status === 'Out of Stock').length}</p></div>
             </div>
           </div>
 
@@ -224,11 +491,36 @@ export default function InventoryDashboard({ onLogout }) {
                     <th className="col-actions">Actions</th>
                   </tr>
                 </thead>
-                <tbody id="inv-body" />
+                <tbody id="inv-body">
+                  {inventory.map((item) => (
+                    <tr key={item.inventory_id}>
+                      <td>{item.item_name}</td>
+                      <td>{getCategory(menuByInventoryId.get(item.inventory_id)) || '-'}</td>
+                      <td>
+                        {item.quantity} {item.unit}
+                      </td>
+                      <td>{item.expiration || '-'}</td>
+                      <td>{item.status}</td>
+                      <td>
+                        {item.last_updated_at
+                          ? new Date(item.last_updated_at).toLocaleString()
+                          : '-'}
+                      </td>
+                      <td>
+                        <button
+                          className="button button--primary"
+                          onClick={() => handleAddStock(item, 10 /* temporary test amount */)}
+                        >
+                          Add Stock
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
               </table>
             </div>
             <div className="table-foot">
-              <span className="pill" id="inv-count-pill">0 items</span>
+              <span className="pill" id="inv-count-pill">{inventory.length} items</span>
               <span className="table-note"><svg className="icon"><use href="#icon-info" /></svg>Low stock means 25% or less of the full stock level is left.</span>
             </div>
           </section>
@@ -249,7 +541,7 @@ export default function InventoryDashboard({ onLogout }) {
               <svg className="icon"><use href="#icon-info" /></svg>
               <span>You can only add items that already exist on the menu. New products must be added to the menu by the Owner first.</span>
             </p>
-            <form id="add-form" noValidate autoComplete="off" onSubmit={(e) => e.preventDefault()}>
+            <form id="add-form" noValidate autoComplete="off" onSubmit={handleAddItemSubmit}>
               <section className="form-section">
                 <h3 className="form-section-title"><svg className="icon"><use href="#icon-box" /></svg>Item Details</h3>
                 <div className="form-grid">
@@ -257,15 +549,40 @@ export default function InventoryDashboard({ onLogout }) {
                     <label htmlFor="add-name">Item Name</label>
                     <div className="input-wrap">
                       <svg className="icon input-icon"><use href="#icon-box" /></svg>
-                      <select className="select has-icon" id="add-name" />
+                      <select
+                        className="select has-icon"
+                        id="add-name"
+                        value={form.menuItemId}
+                        onChange={(e) => updateField('menuItemId', e.target.value)}
+                      >
+                        <option value="">
+                          {availableMenuItems.length === 0
+                            ? 'All menu items are already in inventory'
+                            : 'Select a menu item'}
+                        </option>
+                        {availableMenuItems.map((m) => (
+                          <option key={m.menu_item_id} value={m.menu_item_id}>
+                            {m.item_name}
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                    <p className="field-error" />
+                    <p className="field-error">{errors.menuItemId}</p>
                   </div>
                   <div className="field field--third" data-field="category">
                     <label htmlFor="add-category">Category</label>
                     <div className="input-wrap">
                       <svg className="icon input-icon"><use href="#icon-tag" /></svg>
-                      <input className="input has-icon" type="text" id="add-category" readOnly tabIndex={-1} placeholder="Auto-filled" autoComplete="off" />
+                      <input
+                        className="input has-icon"
+                        type="text"
+                        id="add-category"
+                        readOnly
+                        tabIndex={-1}
+                        placeholder="Auto-filled"
+                        autoComplete="off"
+                        value={selectedMenuItem ? getCategory(selectedMenuItem) : ''}
+                      />
                     </div>
                     <p className="field-error" />
                   </div>
@@ -273,7 +590,16 @@ export default function InventoryDashboard({ onLogout }) {
                     <label htmlFor="add-unit">Unit</label>
                     <div className="input-wrap">
                       <svg className="icon input-icon"><use href="#icon-ruler" /></svg>
-                      <input className="input has-icon" type="text" id="add-unit" readOnly tabIndex={-1} placeholder="Auto-filled" autoComplete="off" />
+                      <input
+                        className="input has-icon"
+                        type="text"
+                        id="add-unit"
+                        readOnly
+                        tabIndex={-1}
+                        placeholder="Auto-filled"
+                        autoComplete="off"
+                        value={selectedMenuItem ? getUnit(selectedMenuItem) : ''}
+                      />
                     </div>
                     <p className="field-error" />
                   </div>
@@ -287,18 +613,33 @@ export default function InventoryDashboard({ onLogout }) {
                     <label htmlFor="add-qty">Initial Stock</label>
                     <div className="input-wrap">
                       <svg className="icon input-icon"><use href="#icon-hash" /></svg>
-                      <input className="input has-icon" type="text" id="add-qty" inputMode="decimal" maxLength={9} placeholder="0" />
+                      <input
+                        className="input has-icon"
+                        type="text"
+                        id="add-qty"
+                        inputMode="decimal"
+                        maxLength={9}
+                        placeholder="0"
+                        value={form.qty}
+                        onChange={handleQtyChange}
+                      />
                     </div>
                     <p className="field-hint">This is the full stock level. A low-stock alert shows when 25% or less is left.</p>
-                    <p className="field-error" />
+                    <p className="field-error">{errors.qty}</p>
                   </div>
                   <div className="field field--half" data-field="expiry">
                     <label htmlFor="add-expiry">Expiry Date</label>
                     <div className="input-wrap">
                       <svg className="icon input-icon"><use href="#icon-calendar" /></svg>
-                      <input className="input has-icon" type="date" id="add-expiry" />
+                      <input
+                        className="input has-icon"
+                        type="date"
+                        id="add-expiry"
+                        value={form.expiry}
+                        onChange={(e) => updateField('expiry', e.target.value)}
+                      />
                     </div>
-                    <p className="field-error" />
+                    <p className="field-error">{errors.expiry}</p>
                   </div>
                 </div>
               </section>
@@ -308,13 +649,16 @@ export default function InventoryDashboard({ onLogout }) {
                   type="button"
                   className="button button--outline"
                   id="add-cancel"
-                  onClick={() => setActiveView('inventory')}
+                  onClick={() => {
+                    resetForm();
+                    setActiveView('inventory');
+                  }}
                 >
                   Cancel
                 </button>
-                <button type="submit" className="button button--primary">
+                <button type="submit" className="button button--primary" disabled={submitting}>
                   <svg className="icon"><use href="#icon-plus-circle" /></svg>
-                  Add Item
+                  {submitting ? 'Adding...' : 'Add Item'}
                 </button>
               </div>
             </form>
@@ -343,12 +687,41 @@ export default function InventoryDashboard({ onLogout }) {
                     <th>Reason</th>
                   </tr>
                 </thead>
-                <tbody id="history-body" />
+                <tbody id="history-body">
+                  {historyRows.length === 0 && (
+                    <tr>
+                      <td colSpan={5}>No stock changes recorded yet.</td>
+                    </tr>
+                  )}
+                  {historyRows.map((record) => (
+                    <tr key={record.inv_transaction_id}>
+                      <td>
+                        {record.created_at
+                          ? new Date(record.created_at).toLocaleString()
+                          : '-'}
+                      </td>
+                      <td>{record.itemName}</td>
+                      <td>
+                        <strong>
+                          {Number(record.quantity_change) > 0
+                            ? `+${record.quantity_change}`
+                            : record.quantity_change}
+                        </strong>
+                      </td>
+                      <td>
+                        {record.newStock !== null
+                          ? `${record.newStock} ${record.unit}`.trim()
+                          : '-'}
+                      </td>
+                      <td>{record.adjustment_type}</td>
+                    </tr>
+                  ))}
+                </tbody>
               </table>
             </div>
             <div className="table-foot">
-              <span className="pill" id="history-count-pill">0 records</span>
-              <span className="table-note"><svg className="icon"><use href="#icon-info" /></svg>Showing the latest 200 changes.</span>
+              <span className="pill" id="history-count-pill">{history.length} records</span>
+              <span className="table-note"><svg className="icon"><use href="#icon-info" /></svg>Showing the latest {HISTORY_LIMIT} changes.</span>
             </div>
           </section>
         </div>
@@ -386,7 +759,13 @@ export default function InventoryDashboard({ onLogout }) {
         </section>
       </div>
 
-      <div className="toast-stack" id="toast-stack" aria-live="polite" />
+      <div className="toast-stack" id="toast-stack" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast toast--${t.type}`} role="status">
+            {t.message}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
