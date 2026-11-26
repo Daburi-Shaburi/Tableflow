@@ -1,6 +1,9 @@
 import Icon from '../components/Icon';
+import { useStaffHeader } from '../../Shared/useStaffHeader';
 
-export default function Topbar({ onMenuClick }) {
+export default function Topbar({ user, onMenuClick }) {
+  const { currentTime, lastName } = useStaffHeader(user, 'Front Desk');
+
   return (
     <header className="topbar">
       <button
@@ -18,11 +21,11 @@ export default function Topbar({ onMenuClick }) {
       <div className="topbar-right">
         <div className="topbar-clock">
           <Icon name="clock" />
-          <span id="topbar-clock">00:00:00</span>
+          <span id="topbar-clock">{currentTime}</span>
         </div>
         <div className="topbar-user">
           <Icon name="user" />
-          <span>Hi, Kaiya!</span>
+          <span>Hi, {lastName}!</span>
         </div>
       </div>
     </header>

@@ -5,6 +5,7 @@ import '../../style/frontdesk.css';
 import '../../style/admin.css';
 import '../../style/admin-responsive.css';
 import StaffAccountsView from '../../StaffSystem/Shared/StaffAccountsView.jsx';
+import { useStaffHeader } from '../Shared/useStaffHeader.js';
 
 const INITIAL_REG_FORM = {
   firstName: '',
@@ -19,16 +20,6 @@ const INITIAL_REG_FORM = {
   username: '',
   password: '',
 };
-
-function formatGmt8Time(date = new Date()) {
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Manila',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  }).format(date);
-}
 
 function calculateAge(birthdayStr) {
   if (!birthdayStr) return '';
@@ -74,7 +65,7 @@ export default function AdminDashboard({ user, onLogout }) {
   const [activeView, setActiveView] = useState('staff'); // 'staff' | 'register'
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const [currentTime, setCurrentTime] = useState(() => formatGmt8Time());
+  const { currentTime, lastName: headerLastName } = useStaffHeader(user, 'Admin');
   const [accounts, setAccounts] = useState([]);
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [accountsError, setAccountsError] = useState('');
@@ -86,14 +77,6 @@ export default function AdminDashboard({ user, onLogout }) {
   const [regError, setRegError] = useState('');
   const [regSuccess, setRegSuccess] = useState('');
   const [submittingReg, setSubmittingReg] = useState(false);
-
-  useEffect(() => {
-    setCurrentTime(formatGmt8Time());
-    const timer = setInterval(() => {
-      setCurrentTime(formatGmt8Time());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   async function fetchAccountsList({ showSpinner = true } = {}) {
     if (showSpinner) {
@@ -134,16 +117,6 @@ export default function AdminDashboard({ user, onLogout }) {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [drawerOpen]);
-
-  const headerLastName = useMemo(() => {
-    if (user?.lastName) return user.lastName;
-    if (user?.last_name) return user.last_name;
-    if (user?.name) {
-      const parts = String(user.name).trim().split(/\s+/);
-      return parts[parts.length - 1];
-    }
-    return 'Admin';
-  }, [user]);
 
   const filteredAccounts = useMemo(() => {
     if (roleFilter === 'all') return accounts;

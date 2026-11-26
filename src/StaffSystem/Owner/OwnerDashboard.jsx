@@ -24,7 +24,6 @@ export default function OwnerDashboard({ user, onLogout }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
 
-  const userName = user?.full_name || user?.name || user?.username || 'Owner';
   const ownerUser = {
     ...(user || {}),
     role: user?.role || 'Owner',
@@ -35,7 +34,7 @@ export default function OwnerDashboard({ user, onLogout }) {
       <IconSprite />
 
       <OwnerTopbar
-        userName={userName}
+        user={user}
         onOpenMenu={() => setDrawerOpen(true)}
       />
 
@@ -59,7 +58,7 @@ export default function OwnerDashboard({ user, onLogout }) {
         <MostOrderedItemsView isVisible={activeView === 'items'} />
         <SalesReportView isVisible={activeView === 'report'} />
         <TransactionsView isVisible={activeView === 'transactions'} />
-        <MenuManagementView isVisible={activeView === 'menu'} />
+        <MenuManagementView user={ownerUser} isVisible={activeView === 'menu'} />
         <TableConfigView user={ownerUser} isVisible={activeView === 'tables'} />
         <BackupRestoreView isVisible={activeView === 'backup'} />
         <StaffAccountsView user={ownerUser} isVisible={activeView === 'staff'} />

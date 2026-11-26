@@ -45,7 +45,7 @@ export default function FrontDeskDashboard({ user, onLogout }) {
     <div className="fd-page">
       <IconSprite />
 
-      <Topbar onMenuClick={() => setDrawerOpen(true)} />
+      <Topbar user={user} onMenuClick={() => setDrawerOpen(true)} />
 
       <Drawer
         open={drawerOpen}

@@ -30,6 +30,18 @@ export function createTableManagementContext() {
 }
 
 /**
+ * Dependency Injection factory for staff menu management (MenuRepository + RoleGuard).
+ */
+export function createMenuManagementContext() {
+  const supabase = createServerSupabase();
+  const menuRepo = new MenuRepository(supabase);
+  const staffAuthRepo = new StaffAuthRepository(supabase);
+  const roleGuard = new RoleGuard(staffAuthRepo);
+
+  return { menuRepo, roleGuard };
+}
+
+/**
  * Dependency Injection factory for public customer tableside ordering.
  */
 export function createTablesideOrderService() {

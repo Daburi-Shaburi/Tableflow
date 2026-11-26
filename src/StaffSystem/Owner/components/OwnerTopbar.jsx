@@ -1,4 +1,8 @@
-export default function OwnerTopbar({ onOpenMenu, userName = 'Cyrus' }) {
+import { useStaffHeader } from '../../Shared/useStaffHeader';
+
+export default function OwnerTopbar({ onOpenMenu, user, userName }) {
+  const { currentTime, lastName } = useStaffHeader(user, userName || 'Owner');
+
   return (
     <header className="topbar">
       <button
@@ -16,11 +20,11 @@ export default function OwnerTopbar({ onOpenMenu, userName = 'Cyrus' }) {
       <div className="topbar-right">
         <div className="topbar-clock">
           <svg className="icon"><use href="#icon-clock" /></svg>
-          <span id="topbar-clock">0:00:00 AM</span>
+          <span id="topbar-clock">{currentTime}</span>
         </div>
         <div className="topbar-user">
           <svg className="icon"><use href="#icon-user" /></svg>
-          <span>Hi, {userName}!</span>
+          <span>Hi, {lastName}!</span>
         </div>
       </div>
     </header>

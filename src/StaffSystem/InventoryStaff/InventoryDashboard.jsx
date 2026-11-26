@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase/client';
 import '../../style/frontdesk.css';
 import '../../style/inventory.css';
 import '../../style/inventory-responsive.css';
+import { useStaffHeader } from '../Shared/useStaffHeader';
 
 // ---- Config -------------------------------------------------------------
 // Change this if tbl_InventoryTransaction has a CHECK constraint on adjustment_type.
@@ -19,7 +20,8 @@ function getStatus(qty, threshold) {
 
 const EMPTY_FORM = { menuItemId: '', qty: '', expiry: '' };
 
-export default function InventoryDashboard({ onLogout }) {
+export default function InventoryDashboard({ user, onLogout }) {
+  const { currentTime, lastName } = useStaffHeader(user, 'Inventory');
   const [activeView, setActiveView] = useState('inventory'); // 'inventory' | 'add' | 'history'
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
@@ -71,10 +73,20 @@ export default function InventoryDashboard({ onLogout }) {
   }, []);
 
   const loadMenuItems = useCallback(async () => {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('tbl_MenuItem')
       .select('*')
+      .is('deleted_at', null)
       .order('item_name');
+
+    if (error && (error.code === '42703' || String(error.message || '').includes('deleted_at'))) {
+      const fallback = await supabase
+        .from('tbl_MenuItem')
+        .select('*')
+        .order('item_name');
+      data = fallback.data;
+      error = fallback.error;
+    }
 
     if (error) {
       console.error(error);
@@ -242,10 +254,10 @@ export default function InventoryDashboard({ onLogout }) {
 
       if (invError || !created) throw new Error(invError?.message || 'Failed to add item.');
 
-      // 2. Link the menu item to it (so orders deduct from this stock)
+      // 2. Link the menu item to it (so orders deduct from this stock) and mark available
       const { error: linkError } = await supabase
         .from('tbl_MenuItem')
-        .update({ inventory_id: created.inventory_id })
+        .update({ inventory_id: created.inventory_id, is_available: true })
         .eq('menu_item_id', selectedMenuItem.menu_item_id);
 
       if (linkError) {
@@ -315,11 +327,11 @@ export default function InventoryDashboard({ onLogout }) {
         <div className="topbar-right">
           <div className="topbar-clock">
             <svg className="icon"><use href="#icon-clock" /></svg>
-            <span id="topbar-clock">0:00:00 AM</span>
+            <span id="topbar-clock">{currentTime}</span>
           </div>
           <div className="topbar-user">
             <svg className="icon"><use href="#icon-user" /></svg>
-            <span>Hi, Pierce!</span>
+            <span>Hi, {lastName}!</span>
           </div>
         </div>
       </header>

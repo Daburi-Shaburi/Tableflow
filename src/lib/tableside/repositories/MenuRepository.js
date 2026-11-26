@@ -1,4 +1,41 @@
 /**
+ * Validation / conflict error for menu operations.
+ */
+export class MenuValidationError extends Error {
+  #statusCode;
+
+  constructor(message, statusCode = 400) {
+    super(message);
+    this.name = 'MenuValidationError';
+    this.#statusCode = Number(statusCode) || 400;
+  }
+
+  getStatusCode() {
+    return this.#statusCode;
+  }
+}
+
+function isMissingDeletedAtColumnError(error) {
+  if (!error) return false;
+  const msg = String(error.message || '').toLowerCase();
+  return error.code === '42703' || msg.includes('deleted_at');
+}
+
+function normalizeMenuRow(item, fallbackCategoryName = 'General') {
+  return {
+    menu_item_id: item.menu_item_id,
+    category_id: item.category_id,
+    category_name: item.tbl_MenuCategory?.category_type || fallbackCategoryName,
+    inventory_id: item.inventory_id ?? null,
+    unit: item.tbl_Inventory?.unit || '—',
+    item_name: item.item_name,
+    price: Number(item.price) || 0,
+    description: item.description || '',
+    is_available: Boolean(item.is_available),
+  };
+}
+
+/**
  * Data Access Repository: MenuRepository
  * Encapsulates all database interactions for the restaurant menu.
  */
@@ -13,31 +50,43 @@ export default class MenuRepository {
   }
 
   /**
-   * Fetches all active menu items.
+   * Fetches all active, non-deleted menu items for customer tableside ordering.
    * Joins with tbl_MenuCategory to include category type.
    */
   async getAvailableMenuItems() {
     try {
-      const { data, error } = await this.#supabase
-        .from('tbl_MenuItem')
-        .select(`
-          menu_item_id,
+      const baseSelect = `
+        menu_item_id,
+        category_id,
+        item_name,
+        price,
+        description,
+        is_available,
+        tbl_MenuCategory (
           category_id,
-          item_name,
-          price,
-          description,
-          is_available,
-          tbl_MenuCategory (
-            category_id,
-            category_type
-          )
-        `)
+          category_type
+        )
+      `;
+
+      let { data, error } = await this.#supabase
+        .from('tbl_MenuItem')
+        .select(baseSelect)
         .eq('is_available', true)
+        .is('deleted_at', null)
         .order('item_name', { ascending: true });
+
+      if (isMissingDeletedAtColumnError(error)) {
+        const retry = await this.#supabase
+          .from('tbl_MenuItem')
+          .select(baseSelect)
+          .eq('is_available', true)
+          .order('item_name', { ascending: true });
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) {
         console.warn('MenuRepository.getAvailableMenuItems query warning:', error.message);
-        // Fallback to simpler query if relation join is not exposed in schema cache
         const fallback = await this.#supabase
           .from('tbl_MenuItem')
           .select('*')
@@ -57,6 +106,301 @@ export default class MenuRepository {
     } catch (err) {
       console.error('MenuRepository.getAvailableMenuItems exception:', err);
       return [];
+    }
+  }
+
+  /**
+   * Fetches all non-deleted menu items (available and unavailable) for Owner management.
+   */
+  async getAllMenuItems() {
+    const selectFields = `
+      menu_item_id,
+      category_id,
+      inventory_id,
+      item_name,
+      price,
+      description,
+      is_available,
+      tbl_MenuCategory (
+        category_id,
+        category_type
+      ),
+      tbl_Inventory (
+        inventory_id,
+        unit
+      )
+    `;
+
+    let { data, error } = await this.#supabase
+      .from('tbl_MenuItem')
+      .select(selectFields)
+      .is('deleted_at', null)
+      .order('item_name', { ascending: true });
+
+    if (isMissingDeletedAtColumnError(error)) {
+      const retry = await this.#supabase
+        .from('tbl_MenuItem')
+        .select(selectFields)
+        .order('item_name', { ascending: true });
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error) {
+      throw new Error(error.message || 'Unable to fetch menu items.');
+    }
+
+    return (data || []).map((item) => normalizeMenuRow(item));
+  }
+
+  /**
+   * Resolves a category label (e.g., "Sides", "Drinks", "Dessert") to a tbl_MenuCategory row.
+   */
+  async findCategoryByName(categoryName) {
+    const normalized = String(categoryName || '').trim().toLowerCase();
+    if (!normalized) return null;
+
+    const categories = await this.getMenuCategories();
+    const aliases =
+      normalized === 'dessert' || normalized === 'desserts'
+        ? ['dessert', 'desserts']
+        : [normalized];
+
+    return (
+      categories.find((cat) =>
+        aliases.includes(String(cat.category_type || '').trim().toLowerCase())
+      ) || null
+    );
+  }
+
+  /**
+   * Validates and resolves menu item input fields for create and update operations.
+   */
+  async #validateAndPrepareItemInput({ itemName, description, price, category }, excludeMenuItemId = null) {
+    const cleanName = String(itemName || '').trim();
+    const cleanDescription = String(description || '').trim();
+    const parsedPrice = Number(price);
+
+    if (!cleanName) {
+      throw new MenuValidationError('Item name is required.', 400);
+    }
+    if (cleanName.length > 100) {
+      throw new MenuValidationError('Item name must be 100 characters or fewer.', 400);
+    }
+    if (!cleanDescription) {
+      throw new MenuValidationError('Description is required.', 400);
+    }
+    if (cleanDescription.length > 300) {
+      throw new MenuValidationError('Description must be 300 characters or fewer.', 400);
+    }
+    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+      throw new MenuValidationError('Price must be a valid amount greater than 0.', 400);
+    }
+
+    const matchedCategory = await this.findCategoryByName(category);
+    if (!matchedCategory) {
+      throw new MenuValidationError('Please select a valid category (Sides, Drinks, or Dessert).', 400);
+    }
+
+    let dupQuery = this.#supabase
+      .from('tbl_MenuItem')
+      .select('menu_item_id')
+      .ilike('item_name', cleanName)
+      .is('deleted_at', null);
+
+    if (excludeMenuItemId !== null && excludeMenuItemId !== undefined) {
+      dupQuery = dupQuery.neq('menu_item_id', excludeMenuItemId);
+    }
+
+    let { data: existing, error: lookupError } = await dupQuery.maybeSingle();
+
+    if (isMissingDeletedAtColumnError(lookupError)) {
+      let fallbackQuery = this.#supabase
+        .from('tbl_MenuItem')
+        .select('menu_item_id')
+        .ilike('item_name', cleanName);
+      if (excludeMenuItemId !== null && excludeMenuItemId !== undefined) {
+        fallbackQuery = fallbackQuery.neq('menu_item_id', excludeMenuItemId);
+      }
+      const retry = await fallbackQuery.maybeSingle();
+      existing = retry.data;
+      lookupError = retry.error;
+    }
+
+    if (lookupError) {
+      throw new Error(lookupError.message || 'Unable to verify menu item uniqueness.');
+    }
+    if (existing) {
+      throw new MenuValidationError(`"${cleanName}" is already on the menu.`, 409);
+    }
+
+    return {
+      cleanName,
+      cleanDescription,
+      roundedPrice: Math.round(parsedPrice * 100) / 100,
+      matchedCategory,
+    };
+  }
+
+  /**
+   * Registers a new menu item in tbl_MenuItem.
+   * Defaults is_available to false until Inventory Staff links stock to it.
+   */
+  async createMenuItem(input) {
+    const { cleanName, cleanDescription, roundedPrice, matchedCategory } =
+      await this.#validateAndPrepareItemInput(input);
+
+    const { data: created, error: insertError } = await this.#supabase
+      .from('tbl_MenuItem')
+      .insert({
+        category_id: matchedCategory.category_id,
+        item_name: cleanName,
+        description: cleanDescription,
+        price: roundedPrice,
+        is_available: false,
+      })
+      .select(`
+        menu_item_id,
+        category_id,
+        inventory_id,
+        item_name,
+        price,
+        description,
+        is_available,
+        tbl_MenuCategory (
+          category_id,
+          category_type
+        ),
+        tbl_Inventory (
+          inventory_id,
+          unit
+        )
+      `)
+      .single();
+
+    if (insertError || !created) {
+      throw new Error(insertError?.message || 'Failed to register menu item.');
+    }
+
+    return normalizeMenuRow(created, matchedCategory.category_type);
+  }
+
+  /**
+   * Updates an active menu item's Name, Description, Price, and Category.
+   */
+  async updateMenuItem(menuItemId, input) {
+    const numericId = Number(menuItemId);
+    if (!Number.isInteger(numericId) || numericId <= 0) {
+      throw new MenuValidationError('Invalid menu item ID.', 400);
+    }
+
+    let { data: target, error: targetError } = await this.#supabase
+      .from('tbl_MenuItem')
+      .select('menu_item_id')
+      .eq('menu_item_id', numericId)
+      .is('deleted_at', null)
+      .maybeSingle();
+
+    if (isMissingDeletedAtColumnError(targetError)) {
+      const retry = await this.#supabase
+        .from('tbl_MenuItem')
+        .select('menu_item_id')
+        .eq('menu_item_id', numericId)
+        .maybeSingle();
+      target = retry.data;
+      targetError = retry.error;
+    }
+
+    if (targetError) {
+      throw new Error(targetError.message || 'Unable to locate menu item.');
+    }
+    if (!target) {
+      throw new MenuValidationError('Menu item not found.', 404);
+    }
+
+    const { cleanName, cleanDescription, roundedPrice, matchedCategory } =
+      await this.#validateAndPrepareItemInput(input, numericId);
+
+    const { data: updated, error: updateError } = await this.#supabase
+      .from('tbl_MenuItem')
+      .update({
+        category_id: matchedCategory.category_id,
+        item_name: cleanName,
+        description: cleanDescription,
+        price: roundedPrice,
+      })
+      .eq('menu_item_id', numericId)
+      .select(`
+        menu_item_id,
+        category_id,
+        inventory_id,
+        item_name,
+        price,
+        description,
+        is_available,
+        tbl_MenuCategory (
+          category_id,
+          category_type
+        ),
+        tbl_Inventory (
+          inventory_id,
+          unit
+        )
+      `)
+      .single();
+
+    if (updateError || !updated) {
+      throw new Error(updateError?.message || 'Failed to update menu item.');
+    }
+
+    return normalizeMenuRow(updated, matchedCategory.category_type);
+  }
+
+  /**
+   * Soft-deletes a menu item so historical sales/orders remain accurate while hiding it from the menu list.
+   */
+  async softDeleteMenuItem(menuItemId) {
+    const numericId = Number(menuItemId);
+    if (!Number.isInteger(numericId) || numericId <= 0) {
+      throw new MenuValidationError('Invalid menu item ID.', 400);
+    }
+
+    const { data: target, error: targetError } = await this.#supabase
+      .from('tbl_MenuItem')
+      .select('menu_item_id, deleted_at')
+      .eq('menu_item_id', numericId)
+      .maybeSingle();
+
+    if (targetError) {
+      if (isMissingDeletedAtColumnError(targetError)) {
+        throw new MenuValidationError(
+          'Soft delete requires the deleted_at column on tbl_MenuItem. Please run supabase_menu_soft_delete_migration.sql in the Supabase SQL Editor.',
+          500
+        );
+      }
+      throw new Error(targetError.message || 'Unable to locate menu item.');
+    }
+
+    if (!target || target.deleted_at) {
+      throw new MenuValidationError('Menu item not found.', 404);
+    }
+
+    const { error: deleteError } = await this.#supabase
+      .from('tbl_MenuItem')
+      .update({
+        deleted_at: new Date().toISOString(),
+        is_available: false,
+      })
+      .eq('menu_item_id', numericId);
+
+    if (deleteError) {
+      if (isMissingDeletedAtColumnError(deleteError)) {
+        throw new MenuValidationError(
+          'Soft delete requires the deleted_at column on tbl_MenuItem. Please run supabase_menu_soft_delete_migration.sql in the Supabase SQL Editor.',
+          500
+        );
+      }
+      throw new Error(deleteError.message || 'Failed to delete menu item.');
     }
   }
 

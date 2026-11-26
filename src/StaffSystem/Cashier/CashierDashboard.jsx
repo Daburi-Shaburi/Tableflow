@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import '../../style/cashier.css';
 import '../../style/cashier-responsive.css';
+import { useStaffHeader } from '../Shared/useStaffHeader';
 import useBillRequests, {
   PAYMENT_METHODS,
   PRICE_PER_PAX,
@@ -41,7 +42,8 @@ function ReceiptContent({ receipt }) {
   );
 }
 
-export default function CashierDashboard({ onLogout, staffId = null }) {
+export default function CashierDashboard({ user, onLogout, staffId = null }) {
+  const { currentTime, lastName } = useStaffHeader(user, 'Cashier');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // null | 'pay' | 'receipt' | 'confirm'
   const [selectedBill, setSelectedBill] = useState(null);
@@ -93,11 +95,11 @@ export default function CashierDashboard({ onLogout, staffId = null }) {
         <div className="topbar-right">
           <div className="clock-pill">
             <i data-icon="clock" />
-            <span id="clock">--:--:-- --</span>
+            <span id="clock">{currentTime}</span>
           </div>
           <div className="user-chip">
             <i data-icon="user" />
-            <span id="userName">Hi, Pierce!</span>
+            <span id="userName">Hi, {lastName}!</span>
           </div>
         </div>
       </header>

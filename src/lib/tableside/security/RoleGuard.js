@@ -236,4 +236,20 @@ export default class RoleGuard {
       throw new TableAccessError('Authentication required.', 401);
     }
   }
+
+  /**
+   * Verifies permission to add or update menu items.
+   * Rule: Only Owner can manage the menu configuration.
+   */
+  assertCanManageMenu(actor) {
+    if (!actor) {
+      throw new TableAccessError('Authentication required.', 401);
+    }
+    if (actor.roleKey !== STAFF_ROLES.OWNER) {
+      throw new TableAccessError(
+        'Permission denied: Only the Owner can manage menu items.',
+        403
+      );
+    }
+  }
 }

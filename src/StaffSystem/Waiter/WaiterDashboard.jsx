@@ -3,8 +3,10 @@ import { supabase } from '../../lib/supabase/client';
 import '../../style/frontdesk.css';
 import '../../style/waiter.css';
 import '../../style/waiter-responsive.css';
+import { useStaffHeader } from '../Shared/useStaffHeader';
 
-export default function WaiterDashboard({ onLogout }) {
+export default function WaiterDashboard({ user, onLogout }) {
+  const { currentTime, lastName } = useStaffHeader(user, 'Waiter');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // null | 'view-orders' | 'confirm-done' | 'remove-item' | 'confirm-logout' | 'confirm-assistance'
   const [addonOrders, setAddonOrders] = useState([]);
@@ -143,13 +145,13 @@ export default function WaiterDashboard({ onLogout }) {
             <svg className="icon">
               <use href="#icon-clock" />
             </svg>
-            <span id="topbar-clock">00:00:00</span>
+            <span id="topbar-clock">{currentTime}</span>
           </div>
           <div className="topbar-user">
             <svg className="icon">
               <use href="#icon-user" />
             </svg>
-            <span>Hi, Kaiya!</span>
+            <span>Hi, {lastName}!</span>
           </div>
         </div>
       </header>
