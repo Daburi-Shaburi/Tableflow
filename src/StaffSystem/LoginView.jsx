@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import '../style/login.css';
 import '../style/login-responsive.css';
 
@@ -7,41 +7,83 @@ export default function LoginView({ onLoginSuccess }) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({ username: '', password: '' });
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-async function handleSubmit(e) {
-  e.preventDefault();
-  setErrorMsg('');
+  useEffect(() => {
+    if (!forgotOpen) return;
+    function handleKeyDown(e) {
+      if (e.key === 'Escape') {
+        setForgotOpen(false);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [forgotOpen]);
 
-  const cleanUsername = username.trim();
-  if (!cleanUsername || !password) {
-    setErrorMsg('Please enter both your username and password.');
-    return;
+  function handleUsernameChange(e) {
+    const val = e.target.value;
+    setUsername(val);
+    if (fieldErrors.username) {
+      setFieldErrors((prev) => ({ ...prev, username: '' }));
+    }
+    if (errorMsg) setErrorMsg('');
   }
 
-  setSubmitting(true);
-  try {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: cleanUsername, password }),
-    });
+  function handlePasswordChange(e) {
+    const val = e.target.value;
+    setPassword(val);
+    if (!val && showPassword) {
+      setShowPassword(false);
+    }
+    if (fieldErrors.password) {
+      setFieldErrors((prev) => ({ ...prev, password: '' }));
+    }
+    if (errorMsg) setErrorMsg('');
+  }
 
-    const data = await res.json();
+  async function handleSubmit(e) {
+    e.preventDefault();
+    if (submitting) return;
 
-    if (!res.ok || !data.user) {
-      setErrorMsg(data.message || 'Error: Invalid username or password.');
+    setErrorMsg('');
+    const cleanUsername = username.trim();
+    const nextFieldErrors = {
+      username: cleanUsername ? '' : 'Please enter your username.',
+      password: password ? '' : 'Please enter your password.',
+    };
+
+    if (nextFieldErrors.username || nextFieldErrors.password) {
+      setFieldErrors(nextFieldErrors);
       return;
     }
 
-    onLoginSuccess?.(data.user);
-  } catch {
-    setErrorMsg('Unable to reach the server. Please try again.');
-  } finally {
-    setSubmitting(false);
+    setFieldErrors({ username: '', password: '' });
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: cleanUsername, password }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok || !data.user) {
+        setErrorMsg(data.message || 'Invalid username or password.');
+        return;
+      }
+
+      onLoginSuccess?.(data.user);
+    } catch {
+      setErrorMsg('Unable to reach the server. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   }
-}
+
+  const hasPasswordText = password.length > 0;
 
   return (
     <div className="login-page">
@@ -63,7 +105,7 @@ async function handleSubmit(e) {
           <circle cx="12" cy="12" r="3.2" />
         </symbol>
         <symbol id="icon-eye-off" viewBox="0 0 24 24">
-          <path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10.5 7 10.5 7a17 17 0 0 1-3.2 3.9M6.6 6.7A17 17 0 0 0 1.5 12S5.5 19 12 19a9.600 9.600 0 0 0 4.100-.9M9.900 9.900a3.200 3.200 0 0 0 4.200 4.200" />
+          <path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10.5 7 10.5 7a17 17 0 0 1-3.2 3.9M6.6 6.7A17 17 0 0 0 1.5 12S5.5 19 12 19a9.6 9.6 0 0 0 4.1-.9M9.9 9.9a3.2 3.2 0 0 0 4.2 4.2" />
         </symbol>
         <symbol id="icon-info" viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="9.5" />
@@ -76,7 +118,7 @@ async function handleSubmit(e) {
       </svg>
 
       <main className="login-screen">
-        <div className="login-logo" />
+        <div className="login-logo" aria-hidden="true" />
 
         <section className="login-panel">
           <h1 className="login-title">Welcome Back!</h1>
@@ -89,56 +131,77 @@ async function handleSubmit(e) {
               <label className="field-label" htmlFor="username-input">
                 Username
               </label>
-              <div className="input-wrap" id="username-wrap">
-                <svg className="icon input-icon">
+              <div
+                className={`input-wrap ${fieldErrors.username ? 'input-wrap--error' : ''}`.trim()}
+                id="username-wrap"
+              >
+                <svg className="icon input-icon" aria-hidden="true">
                   <use href="#icon-user" />
                 </svg>
                 <input
                   className="input"
                   type="text"
                   id="username-input"
-                  placeholder="Username"
+                  placeholder="Enter your username"
                   autoComplete="username"
                   autoCapitalize="off"
                   spellCheck={false}
+                  disabled={submitting}
+                  aria-invalid={Boolean(fieldErrors.username)}
+                  aria-describedby={fieldErrors.username ? 'username-error' : undefined}
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  onChange={handleUsernameChange}
                 />
               </div>
-              <p className="field-error" id="username-error" role="alert" hidden />
+              {fieldErrors.username && (
+                <p className="field-error" id="username-error" role="alert">
+                  {fieldErrors.username}
+                </p>
+              )}
             </div>
 
             <div className="field">
               <label className="field-label" htmlFor="password-input">
                 Password
               </label>
-              <div className="input-wrap" id="password-wrap">
-                <svg className="icon input-icon">
+              <div
+                className={`input-wrap ${fieldErrors.password ? 'input-wrap--error' : ''}`.trim()}
+                id="password-wrap"
+              >
+                <svg className="icon input-icon" aria-hidden="true">
                   <use href="#icon-lock" />
                 </svg>
                 <input
                   className="input input--with-button"
                   type={showPassword ? 'text' : 'password'}
                   id="password-input"
-                  placeholder="Password"
+                  placeholder="Enter your password"
                   autoComplete="current-password"
+                  disabled={submitting}
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  aria-describedby={fieldErrors.password ? 'password-error' : undefined}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={handlePasswordChange}
                 />
                 <button
                   type="button"
-                  className="show-password-button"
+                  className={`show-password-button ${hasPasswordText ? 'show-password-button--visible' : ''}`.trim()}
                   id="toggle-password-button"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                   aria-pressed={showPassword}
+                  tabIndex={hasPasswordText ? 0 : -1}
                   onClick={() => setShowPassword((prev) => !prev)}
                 >
-                  <svg className="icon">
+                  <svg className="icon" aria-hidden="true">
                     <use href={showPassword ? '#icon-eye-off' : '#icon-eye'} />
                   </svg>
                 </button>
               </div>
-              <p className="field-error" id="password-error" role="alert" hidden />
+              {fieldErrors.password && (
+                <p className="field-error" id="password-error" role="alert">
+                  {fieldErrors.password}
+                </p>
+              )}
             </div>
 
             <div className="login-links">
@@ -152,18 +215,21 @@ async function handleSubmit(e) {
               </button>
             </div>
 
-            <p className="form-error" id="login-error" role="alert" hidden={!errorMsg}>
-              <svg className="icon">
-                <use href="#icon-alert" />
-              </svg>
-              <span id="login-error-text">{errorMsg}</span>
-            </p>
+            {errorMsg && (
+              <p className="form-error" id="login-error" role="alert">
+                <svg className="icon" aria-hidden="true">
+                  <use href="#icon-alert" />
+                </svg>
+                <span id="login-error-text">{errorMsg}</span>
+              </p>
+            )}
 
             <button
               type="submit"
               className="button button--primary button--full"
               id="login-button"
               disabled={submitting}
+              aria-busy={submitting}
             >
               {submitting ? 'Signing In...' : 'Log In'}
             </button>
@@ -171,37 +237,46 @@ async function handleSubmit(e) {
         </section>
       </main>
 
-      <div className="modal-overlay" id="forgot-overlay" hidden={!forgotOpen}>
-        <section
-          className="modal"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="forgot-title"
+      {forgotOpen && (
+        <div
+          className="modal-overlay"
+          id="forgot-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setForgotOpen(false);
+          }}
         >
-          <div className="modal-bar" />
-          <div className="modal-body">
-            <svg className="icon icon--huge">
-              <use href="#icon-info" />
-            </svg>
-            <h2 className="modal-title" id="forgot-title">
-              Forgot Password?
-            </h2>
-            <p className="modal-text">
-              Please contact the Administrator to reset your password.
-            </p>
-            <div className="modal-buttons">
-              <button
-                type="button"
-                className="button button--primary"
-                id="forgot-ok-button"
-                onClick={() => setForgotOpen(false)}
-              >
-                OK
-              </button>
+          <section
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="forgot-title"
+          >
+            <div className="modal-bar" />
+            <div className="modal-body">
+              <svg className="icon icon--huge" aria-hidden="true">
+                <use href="#icon-info" />
+              </svg>
+              <h2 className="modal-title" id="forgot-title">
+                Forgot Password?
+              </h2>
+              <p className="modal-text">
+                Please contact the Administrator to reset your password.
+              </p>
+              <div className="modal-buttons">
+                <button
+                  type="button"
+                  className="button button--primary"
+                  id="forgot-ok-button"
+                  autoFocus
+                  onClick={() => setForgotOpen(false)}
+                >
+                  OK
+                </button>
+              </div>
             </div>
-          </div>
-        </section>
-      </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

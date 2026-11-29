@@ -6,7 +6,7 @@ import '../../style/waiter-responsive.css';
 import { useStaffHeader } from '../Shared/useStaffHeader';
 
 export default function WaiterDashboard({ user, onLogout }) {
-  const { currentTime, lastName } = useStaffHeader(user, 'Waiter');
+  const { currentTime, firstName } = useStaffHeader(user, 'Waiter');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // null | 'view-orders' | 'confirm-done' | 'remove-item' | 'confirm-logout' | 'confirm-assistance'
   const [addonOrders, setAddonOrders] = useState([]);
@@ -151,7 +151,7 @@ export default function WaiterDashboard({ user, onLogout }) {
             <svg className="icon">
               <use href="#icon-user" />
             </svg>
-            <span>Hi, {lastName}!</span>
+            <span>Hi, {firstName}!</span>
           </div>
         </div>
       </header>

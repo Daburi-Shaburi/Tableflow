@@ -12,11 +12,11 @@
   --ink: #2a1f1b;
   --muted: #7a6b63;
 
-  --available: #2e8b57;  --available-soft: #e8f5ec;
-  --occupied: #b83a2b;   --occupied-soft: #fdeeeb;
-  --billing: #b87a0f;    --billing-soft: #fef5e7;
-  --warning: #d97a0b;    --warning-soft: #fff5e6;
-  --danger: #c0352a;     --danger-soft: #fdeee8;
+  --available: #16a34a;  --available-soft: #dcfce7;
+  --occupied: #6b7280;   --occupied-soft: #e5e7eb;
+  --billing: #ea580c;    --billing-soft: #ffedd5;
+  --warning: #ca8a04;    --warning-soft: #fef9c3;
+  --danger: #dc2626;     --danger-soft: #fee2e2;
 
   --font: "Inter", "Segoe UI", Arial, sans-serif;
   --radius: 16px;
@@ -187,11 +187,11 @@ button { font-family: inherit; touch-action: manipulation; }
 .legend--center { justify-content: center; margin-bottom: 14px; }
 .legend-item { display: flex; align-items: center; gap: 8px; }
 .dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
-.dot--available { background: var(--available); }
-.dot--occupied { background: var(--occupied); }
-.dot--billing { background: var(--billing); }
-.dot--warning { background: var(--warning); }
-.dot--expired { background: var(--danger); }
+.dot--available { background: #16a34a; }
+.dot--occupied { background: #6b7280; }
+.dot--billing { background: #f97316; }
+.dot--warning { background: #eab308; }
+.dot--expired { background: #dc2626; }
 
 /* ---------- QUEUE & TABLES ---------- */
 .queue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
@@ -460,14 +460,17 @@ button.table-tile:disabled { opacity: 0.45; cursor: not-allowed; }
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 4px;
+  min-height: 108px;
   padding: 14px 10px;
-  border: 2px solid #2e8b57;
+  border: 2px solid #16a34a;
   border-radius: 12px;
-  background: #eef8f1;
-  color: #3a2a24;
+  background: #dcfce7;
+  color: #14532d;
   font: inherit;
   text-align: center;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
 }
 
 button.table-card {
@@ -476,28 +479,33 @@ button.table-card {
 
 button.table-card:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: 0.6;
 }
 
 .table-card__name {
   font-size: 1.15rem;
   font-weight: 700;
+  color: inherit;
 }
 
 .table-card__meta {
   font-size: 0.85rem;
-  color: #6b5d55;
+  font-weight: 500;
+  opacity: 0.85;
+  color: inherit;
 }
 
 .table-card__timer {
   font-size: 1.3rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  color: inherit;
 }
 
 .table-card__state {
   font-size: 0.9rem;
   font-weight: 600;
+  color: inherit;
 }
 
 .table-card__actions {
@@ -513,12 +521,35 @@ button.table-card:disabled {
   padding: 6px 12px;
 }
 
-.table-card--occupied { border-color: #c0392b; background: #fbeeed; }
-.table-card--billing  { border-color: #b8860b; background: #fdf6e3; }
-.table-card--warning  { border-color: #e08a00; background: #fff3e0; }
-.table-card--expired  {
-  border-color: #8b0000;
-  background: #f8d7d7;
+/* Color-coded states: Green Available, Grey Occupied, Red Time Out, Orange Billing Out */
+.table-card--available {
+  border-color: #16a34a;
+  background: #dcfce7;
+  color: #14532d;
+}
+
+.table-card--occupied {
+  border-color: #6b7280;
+  background: #e5e7eb;
+  color: #1f2937;
+}
+
+.table-card--billing {
+  border-color: #f97316;
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.table-card--warning {
+  border-color: #eab308;
+  background: #fef9c3;
+  color: #713f12;
+}
+
+.table-card--expired {
+  border-color: #dc2626;
+  background: #fee2e2;
+  color: #991b1b;
   animation: table-pulse 1.4s ease-in-out infinite;
 }
 
@@ -528,7 +559,7 @@ button.table-card:disabled {
 }
 
 @keyframes table-pulse {
-  50% { box-shadow: 0 0 0 6px rgba(139, 0, 0, 0.25); }
+  50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0.22); }
 }
 
 .assign-summary {

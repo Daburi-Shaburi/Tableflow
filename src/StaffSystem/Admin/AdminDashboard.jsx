@@ -65,7 +65,7 @@ export default function AdminDashboard({ user, onLogout }) {
   const [activeView, setActiveView] = useState('staff'); // 'staff' | 'register'
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const { currentTime, lastName: headerLastName } = useStaffHeader(user, 'Admin');
+  const { currentTime, firstName: headerFirstName } = useStaffHeader(user, 'Admin');
   const [accounts, setAccounts] = useState([]);
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [accountsError, setAccountsError] = useState('');
@@ -339,7 +339,7 @@ export default function AdminDashboard({ user, onLogout }) {
             <svg className="icon">
               <use href="#icon-user" />
             </svg>
-            <span>Hi, {headerLastName}!</span>
+            <span>Hi, {headerFirstName}!</span>
           </div>
         </div>
       </header>

@@ -18,10 +18,12 @@ function getStatus(qty, threshold) {
   return 'In Stock';
 }
 
-const EMPTY_FORM = { menuItemId: '', qty: '', expiry: '' };
+const UNIT_OPTIONS = ['pcs', 'kg', 'g', 'L', 'mL', 'pack', 'bottle', 'serving'];
+const EMPTY_FORM = { menuItemId: '', unit: 'pcs', qty: '', expiry: '' };
 
 export default function InventoryDashboard({ user, onLogout }) {
-  const { currentTime, lastName } = useStaffHeader(user, 'Inventory');
+  const { currentTime, firstName } = useStaffHeader(user, 'Inventory');
+  const [todayStr] = useState(() => new Date().toISOString().slice(0, 10));
   const [activeView, setActiveView] = useState('inventory'); // 'inventory' | 'add' | 'history'
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
@@ -73,17 +75,42 @@ export default function InventoryDashboard({ user, onLogout }) {
   }, []);
 
   const loadMenuItems = useCallback(async () => {
+    const selectWithCategory = `
+      *,
+      tbl_MenuCategory (
+        category_id,
+        category_type
+      )
+    `;
+
     let { data, error } = await supabase
       .from('tbl_MenuItem')
-      .select('*')
+      .select(selectWithCategory)
       .is('deleted_at', null)
       .order('item_name');
 
     if (error && (error.code === '42703' || String(error.message || '').includes('deleted_at'))) {
-      const fallback = await supabase
+      const retry = await supabase
+        .from('tbl_MenuItem')
+        .select(selectWithCategory)
+        .order('item_name');
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error) {
+      let fallback = await supabase
         .from('tbl_MenuItem')
         .select('*')
+        .is('deleted_at', null)
         .order('item_name');
+
+      if (fallback.error) {
+        fallback = await supabase
+          .from('tbl_MenuItem')
+          .select('*')
+          .order('item_name');
+      }
       data = fallback.data;
       error = fallback.error;
     }
@@ -128,7 +155,8 @@ export default function InventoryDashboard({ user, onLogout }) {
     return map;
   }, [menuItems]);
 
-  const getCategory = (m) => m?.category ?? m?.category_name ?? '';
+  const getCategory = (m) =>
+    m?.tbl_MenuCategory?.category_type ?? m?.category ?? m?.category_name ?? '';
   const getUnit = (m) => m?.unit ?? 'pcs';
 
   // History rows with item name and the stock level AFTER each change.
@@ -192,7 +220,14 @@ export default function InventoryDashboard({ user, onLogout }) {
   };
 
   const updateField = (field, value) => {
-    setForm((prev) => ({ ...prev, [field]: value }));
+    setForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (field === 'menuItemId') {
+        const matched = menuItems.find((m) => String(m.menu_item_id) === String(value));
+        next.unit = matched?.unit || prev.unit || 'pcs';
+      }
+      return next;
+    });
     setErrors((prev) => ({ ...prev, [field]: '' }));
   };
 
@@ -243,7 +278,7 @@ export default function InventoryDashboard({ user, onLogout }) {
         .insert({
           item_name: selectedMenuItem.item_name,
           quantity: qty,
-          unit: getUnit(selectedMenuItem),
+          unit: form.unit || getUnit(selectedMenuItem),
           expiration: form.expiry || null,
           low_stock_threshold: threshold,
           status: getStatus(qty, threshold),
@@ -331,7 +366,7 @@ export default function InventoryDashboard({ user, onLogout }) {
           </div>
           <div className="topbar-user">
             <svg className="icon"><use href="#icon-user" /></svg>
-            <span>Hi, {lastName}!</span>
+            <span>Hi, {firstName}!</span>
           </div>
         </div>
       </header>
@@ -539,7 +574,7 @@ export default function InventoryDashboard({ user, onLogout }) {
         </div>
 
         {/* ADD ITEM VIEW */}
-        <div id="view-add" hidden={activeView !== 'add'}>
+        <div id="view-add" className="add-item-view" hidden={activeView !== 'add'}>
           <div className="page-head">
             <span className="page-icon"><svg className="icon"><use href="#icon-plus-circle" /></svg></span>
             <div>
@@ -548,7 +583,7 @@ export default function InventoryDashboard({ user, onLogout }) {
             </div>
           </div>
 
-          <section className="panel">
+          <section className="panel panel--add-item">
             <p className="info-note" id="add-menu-note">
               <svg className="icon"><use href="#icon-info" /></svg>
               <span>You can only add items that already exist on the menu. New products must be added to the menu by the Owner first.</span>
@@ -557,13 +592,14 @@ export default function InventoryDashboard({ user, onLogout }) {
               <section className="form-section">
                 <h3 className="form-section-title"><svg className="icon"><use href="#icon-box" /></svg>Item Details</h3>
                 <div className="form-grid">
-                  <div className="field field--third" data-field="name">
+                  <div className={`field field--third ${errors.menuItemId ? 'field--invalid' : ''}`.trim()} data-field="name">
                     <label htmlFor="add-name">Item Name</label>
                     <div className="input-wrap">
                       <svg className="icon input-icon"><use href="#icon-box" /></svg>
                       <select
                         className="select has-icon"
                         id="add-name"
+                        aria-invalid={Boolean(errors.menuItemId)}
                         value={form.menuItemId}
                         onChange={(e) => updateField('menuItemId', e.target.value)}
                       >
@@ -579,41 +615,39 @@ export default function InventoryDashboard({ user, onLogout }) {
                         ))}
                       </select>
                     </div>
-                    <p className="field-error">{errors.menuItemId}</p>
+                    {errors.menuItemId && <p className="field-error" role="alert">{errors.menuItemId}</p>}
                   </div>
                   <div className="field field--third" data-field="category">
-                    <label htmlFor="add-category">Category</label>
+                    <label htmlFor="add-category">Category <span className="label-hint">(auto)</span></label>
                     <div className="input-wrap">
                       <svg className="icon input-icon"><use href="#icon-tag" /></svg>
                       <input
-                        className="input has-icon"
+                        className="input has-icon input--readonly"
                         type="text"
                         id="add-category"
                         readOnly
                         tabIndex={-1}
-                        placeholder="Auto-filled"
+                        placeholder="Select an item first"
                         autoComplete="off"
-                        value={selectedMenuItem ? getCategory(selectedMenuItem) : ''}
+                        value={selectedMenuItem ? getCategory(selectedMenuItem) || 'Uncategorized' : ''}
                       />
                     </div>
-                    <p className="field-error" />
                   </div>
                   <div className="field field--third" data-field="unit">
                     <label htmlFor="add-unit">Unit</label>
                     <div className="input-wrap">
                       <svg className="icon input-icon"><use href="#icon-ruler" /></svg>
-                      <input
-                        className="input has-icon"
-                        type="text"
+                      <select
+                        className="select has-icon"
                         id="add-unit"
-                        readOnly
-                        tabIndex={-1}
-                        placeholder="Auto-filled"
-                        autoComplete="off"
-                        value={selectedMenuItem ? getUnit(selectedMenuItem) : ''}
-                      />
+                        value={form.unit}
+                        onChange={(e) => updateField('unit', e.target.value)}
+                      >
+                        {UNIT_OPTIONS.map((u) => (
+                          <option key={u} value={u}>{u}</option>
+                        ))}
+                      </select>
                     </div>
-                    <p className="field-error" />
                   </div>
                 </div>
               </section>
@@ -621,7 +655,7 @@ export default function InventoryDashboard({ user, onLogout }) {
               <section className="form-section">
                 <h3 className="form-section-title"><svg className="icon"><use href="#icon-layers" /></svg>Stock Levels</h3>
                 <div className="form-grid">
-                  <div className="field field--half" data-field="qty">
+                  <div className={`field field--half ${errors.qty ? 'field--invalid' : ''}`.trim()} data-field="qty">
                     <label htmlFor="add-qty">Initial Stock</label>
                     <div className="input-wrap">
                       <svg className="icon input-icon"><use href="#icon-hash" /></svg>
@@ -631,27 +665,31 @@ export default function InventoryDashboard({ user, onLogout }) {
                         id="add-qty"
                         inputMode="decimal"
                         maxLength={9}
-                        placeholder="0"
+                        placeholder="e.g. 50"
+                        aria-invalid={Boolean(errors.qty)}
                         value={form.qty}
                         onChange={handleQtyChange}
                       />
                     </div>
-                    <p className="field-hint">This is the full stock level. A low-stock alert shows when 25% or less is left.</p>
-                    <p className="field-error">{errors.qty}</p>
+                    <p className="field-hint">Full stock level. Low-stock alert triggers at 25% or less.</p>
+                    {errors.qty && <p className="field-error" role="alert">{errors.qty}</p>}
                   </div>
-                  <div className="field field--half" data-field="expiry">
-                    <label htmlFor="add-expiry">Expiry Date</label>
+                  <div className={`field field--half ${errors.expiry ? 'field--invalid' : ''}`.trim()} data-field="expiry">
+                    <label htmlFor="add-expiry">Expiry Date <span className="label-hint">(optional)</span></label>
                     <div className="input-wrap">
                       <svg className="icon input-icon"><use href="#icon-calendar" /></svg>
                       <input
                         className="input has-icon"
                         type="date"
                         id="add-expiry"
+                        min={todayStr}
+                        aria-invalid={Boolean(errors.expiry)}
                         value={form.expiry}
                         onChange={(e) => updateField('expiry', e.target.value)}
                       />
                     </div>
-                    <p className="field-error">{errors.expiry}</p>
+                    <p className="field-hint">Leave blank for non-perishable supplies.</p>
+                    {errors.expiry && <p className="field-error" role="alert">{errors.expiry}</p>}
                   </div>
                 </div>
               </section>

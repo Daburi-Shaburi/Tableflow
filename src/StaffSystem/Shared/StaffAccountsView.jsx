@@ -58,6 +58,24 @@ function getEmail(acc) {
   return acc.email || acc.email_address || '—';
 }
 
+function getRoleBadgeClass(role) {
+  const key = String(role || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '-');
+  if (
+    key === 'front-desk' ||
+    key === 'waiter' ||
+    key === 'cashier' ||
+    key === 'inventory-staff' ||
+    key === 'owner' ||
+    key === 'admin'
+  ) {
+    return `role-badge role-badge--${key}`;
+  }
+  return 'role-badge';
+}
+
 export default function StaffAccountsView({
   user,
   isVisible = true,
@@ -85,9 +103,11 @@ export default function StaffAccountsView({
   const [editingAccount, setEditingAccount] = useState(null);
   const [deactivatingAccount, setDeactivatingAccount] = useState(null);
   const [deactivatePassword, setDeactivatePassword] = useState('');
+  const [showDeactivatePassword, setShowDeactivatePassword] = useState(false);
   const [deactivateError, setDeactivateError] = useState('');
   const [savingDeactivate, setSavingDeactivate] = useState(false);
   const [editForm, setEditForm] = useState(INITIAL_EDIT_FORM);
+  const [showEditPassword, setShowEditPassword] = useState(false);
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -117,6 +137,22 @@ export default function StaffAccountsView({
       fetchAccountsList({ showSpinner: true });
     }
   }, [isVisible]);
+
+  useEffect(() => {
+    if (!editingAccount && !deactivatingAccount) return;
+    function handleKeyDown(e) {
+      if (e.key === 'Escape') {
+        if (editingAccount && !savingEdit) {
+          setEditingAccount(null);
+        }
+        if (deactivatingAccount && !savingDeactivate) {
+          setDeactivatingAccount(null);
+        }
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [editingAccount, deactivatingAccount, savingEdit, savingDeactivate]);
 
   const filteredAccounts = useMemo(() => {
   const base =
@@ -220,6 +256,7 @@ export default function StaffAccountsView({
 
   function openEditModal(acc) {
     setEditError('');
+    setShowEditPassword(false);
     setEditingAccount(acc);
     setEditForm({
       role: acc.role || 'Front Desk',
@@ -280,6 +317,7 @@ export default function StaffAccountsView({
   function openDeactivateModal(acc) {
     setDeactivateError('');
     setDeactivatePassword('');
+    setShowDeactivatePassword(false);
     setDeactivatingAccount(acc);
   }
 
@@ -419,27 +457,42 @@ export default function StaffAccountsView({
                       key={acc.staff_id ?? acc.user_id ?? index}
                       className={acc.is_active === false ? 'staff-row--inactive' : ''}
                     >
-                      <td>{getFullName(acc)}</td>
-                      <td>{getMobileNumber(acc)}</td>
-                      <td>{getEmail(acc)}</td>
-                      <td>{acc.role || '—'}</td>
-                      <td className="col-actions">
+                      <td className="cell-name" data-label="Name">
+                        {getFullName(acc)}
+                        {acc.is_active === false && (
+                          <span className="inactive-tag">Inactive</span>
+                        )}
+                      </td>
+                      <td data-label="Mobile Number">{getMobileNumber(acc)}</td>
+                      <td className="cell-email" data-label="Email">{getEmail(acc)}</td>
+                      <td data-label="Role">
+                        <span className={getRoleBadgeClass(acc.role)}>
+                          {acc.role || '—'}
+                        </span>
+                      </td>
+                      <td className="col-actions" data-label="Actions">
                         <div className="row-actions">
                           <button
                             type="button"
                             className="action-btn action-btn--edit"
-                            title="Change staff role"
-                            aria-label={`Change role for ${getFullName(acc)}`}
+                            title="Edit staff role"
+                            aria-label={`Edit role for ${getFullName(acc)}`}
                             onClick={() => openEditModal(acc)}
                           >
                             <svg className="icon">
                               <use href="#icon-edit" />
                             </svg>
+                            <span>Edit</span>
                           </button>
                           <button
                             type="button"
                             className="action-btn action-btn--delete"
-                            title="Deactivate account"
+                            disabled={acc.is_active === false}
+                            title={
+                              acc.is_active === false
+                                ? 'Account is already inactive'
+                                : 'Deactivate account'
+                            }
                             aria-label={`Deactivate ${getFullName(acc)}`}
                             onClick={() => openDeactivateModal(acc)}
                           >
@@ -819,21 +872,34 @@ export default function StaffAccountsView({
         </section>
       </div>
 
-      {/* EDIT ROLE MODAL (Policies #2 & #4: role-only, read-only profile details) */}
+      {/* EDIT ROLE POP-UP MODAL (Policies #2 & #4: role-only, read-only profile details) */}
       {editingAccount && (
         <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="edit-modal-title"
+          className="modal-overlay"
+          id="modal-overlay-edit-staff"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingEdit) {
+              setEditingAccount(null);
+            }
+          }}
         >
-          <div className="modal-card">
-            <div className="modal-head">
-              <h3 id="edit-modal-title">Change Staff Role</h3>
+          <section
+            className="modal"
+            id="modal-edit-staff"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-modal-title"
+          >
+            <div className="modal-bar">
+              <svg className="icon">
+                <use href="#icon-edit" />
+              </svg>
+              <span id="edit-modal-title">Edit Staff Role</span>
               <button
                 type="button"
-                className="icon-button"
+                className="modal-x"
                 aria-label="Close modal"
+                disabled={savingEdit}
                 onClick={() => setEditingAccount(null)}
               >
                 <svg className="icon">
@@ -850,6 +916,11 @@ export default function StaffAccountsView({
               )}
 
               <div className="item-summary">
+                <span className="item-summary-icon">
+                  <svg className="icon">
+                    <use href="#icon-user" />
+                  </svg>
+                </span>
                 <div className="item-summary-main">
                   <p className="item-summary-name">{getFullName(editingAccount)}</p>
                   <p className="item-summary-sub">
@@ -858,45 +929,67 @@ export default function StaffAccountsView({
                 </div>
               </div>
 
-              <div className="field">
+              <div className="field field--left">
                 <label htmlFor="edit-role">Role</label>
-                <select
-                  id="edit-role"
-                  className="select"
-                  value={editForm.role}
-                  onChange={(e) =>
-                    setEditForm((prev) => ({ ...prev, role: e.target.value }))
-                  }
-                >
-                  <option value="Front Desk">Front Desk</option>
-                  <option value="Waiter">Waiter</option>
-                  <option value="Cashier">Cashier</option>
-                  <option value="Inventory Staff">Inventory Staff</option>
-                  {isOwner && <option value="Admin">Admin</option>}
-                  {isOwner && <option value="Owner">Owner</option>}
-                </select>
+                <div className="input-wrap">
+                  <svg className="icon input-icon">
+                    <use href="#icon-shield" />
+                  </svg>
+                  <select
+                    id="edit-role"
+                    className="select has-icon"
+                    value={editForm.role}
+                    onChange={(e) => {
+                      if (editError) setEditError('');
+                      setEditForm((prev) => ({ ...prev, role: e.target.value }));
+                    }}
+                  >
+                    <option value="Front Desk">Front Desk</option>
+                    <option value="Waiter">Waiter</option>
+                    <option value="Cashier">Cashier</option>
+                    <option value="Inventory Staff">Inventory Staff</option>
+                    {isOwner && <option value="Admin">Admin</option>}
+                    {isOwner && <option value="Owner">Owner</option>}
+                  </select>
+                </div>
               </div>
 
-              <div className="field">
+              <div className="field field--left">
                 <label htmlFor="edit-actor-password">
-                  Confirm Your Password (Required)
+                  Confirm Your Password <span className="label-hint">(required)</span>
                 </label>
-                <input
-                  id="edit-actor-password"
-                  type="password"
-                  className="input"
-                  placeholder="Enter your current password"
-                  value={editForm.actorPassword}
-                  onChange={(e) =>
-                    setEditForm((prev) => ({
-                      ...prev,
-                      actorPassword: e.target.value,
-                    }))
-                  }
-                />
+                <div className="input-wrap password-wrap">
+                  <svg className="icon input-icon">
+                    <use href="#icon-lock" />
+                  </svg>
+                  <input
+                    id="edit-actor-password"
+                    type={showEditPassword ? 'text' : 'password'}
+                    className="input has-icon"
+                    placeholder="Enter your current password"
+                    value={editForm.actorPassword}
+                    onChange={(e) => {
+                      if (editError) setEditError('');
+                      setEditForm((prev) => ({
+                        ...prev,
+                        actorPassword: e.target.value,
+                      }));
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    aria-label={showEditPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowEditPassword((prev) => !prev)}
+                  >
+                    <svg className="icon">
+                      <use href={showEditPassword ? '#icon-eye-off' : '#icon-eye'} />
+                    </svg>
+                  </button>
+                </div>
               </div>
 
-              <div className="form-actions">
+              <div className="modal-buttons">
                 <button
                   type="button"
                   className="button button--outline"
@@ -914,77 +1007,112 @@ export default function StaffAccountsView({
                 </button>
               </div>
             </form>
-          </div>
+          </section>
         </div>
       )}
+
+      {/* DEACTIVATE ACCOUNT POP-UP MODAL */}
       {deactivatingAccount && (
-  <div
-    className="modal-backdrop"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="deactivate-modal-title"
-  >
-    <div className="modal-card">
-      <div className="modal-head">
-        <h3 id="deactivate-modal-title">Deactivate Staff Account</h3>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Close modal"
-          onClick={() => setDeactivatingAccount(null)}
+        <div
+          className="modal-overlay"
+          id="modal-overlay-deactivate-staff"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingDeactivate) {
+              setDeactivatingAccount(null);
+            }
+          }}
         >
-          <svg className="icon">
-            <use href="#icon-close" />
-          </svg>
-        </button>
-      </div>
-
-      <form onSubmit={handleDeactivateSubmit} className="modal-body modal-body--form">
-        {deactivateError && (
-          <p className="form-error" role="alert">
-            {deactivateError}
-          </p>
-        )}
-
-        <p className="modal-text">
-          Are you sure you want to deactivate <strong>{getFullName(deactivatingAccount)}</strong> ({deactivatingAccount.role || 'Staff'})? They will no longer be able to sign in.
-        </p>
-
-        <div className="field">
-          <label htmlFor="deactivate-actor-password">
-            Confirm Your Password (Required)
-          </label>
-          <input
-            id="deactivate-actor-password"
-            type="password"
-            className="input"
-            placeholder="Enter your current password"
-            value={deactivatePassword}
-            onChange={(e) => setDeactivatePassword(e.target.value)}
-          />
-        </div>
-
-        <div className="form-actions">
-          <button
-            type="button"
-            className="button button--outline"
-            disabled={savingDeactivate}
-            onClick={() => setDeactivatingAccount(null)}
+          <section
+            className="modal"
+            id="modal-deactivate-staff"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="deactivate-modal-title"
           >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            className="button button--danger"
-            disabled={savingDeactivate}
-          >
-            {savingDeactivate ? 'Deactivating...' : 'Deactivate Account'}
-          </button>
+            <div className="modal-bar modal-bar--danger">
+              <svg className="icon">
+                <use href="#icon-trash" />
+              </svg>
+              <span id="deactivate-modal-title">Deactivate Staff Account</span>
+              <button
+                type="button"
+                className="modal-x"
+                aria-label="Close modal"
+                disabled={savingDeactivate}
+                onClick={() => setDeactivatingAccount(null)}
+              >
+                <svg className="icon">
+                  <use href="#icon-close" />
+                </svg>
+              </button>
+            </div>
+
+            <form onSubmit={handleDeactivateSubmit} className="modal-body modal-body--form">
+              {deactivateError && (
+                <p className="form-error" role="alert">
+                  {deactivateError}
+                </p>
+              )}
+
+              <p className="modal-text" style={{ textAlign: 'left', margin: 0 }}>
+                Are you sure you want to deactivate{' '}
+                <strong>{getFullName(deactivatingAccount)}</strong> (
+                {deactivatingAccount.role || 'Staff'})? They will no longer be able to sign in.
+              </p>
+
+              <div className="field field--left">
+                <label htmlFor="deactivate-actor-password">
+                  Confirm Your Password <span className="label-hint">(required)</span>
+                </label>
+                <div className="input-wrap password-wrap">
+                  <svg className="icon input-icon">
+                    <use href="#icon-lock" />
+                  </svg>
+                  <input
+                    id="deactivate-actor-password"
+                    type={showDeactivatePassword ? 'text' : 'password'}
+                    className="input has-icon"
+                    placeholder="Enter your current password"
+                    value={deactivatePassword}
+                    onChange={(e) => {
+                      if (deactivateError) setDeactivateError('');
+                      setDeactivatePassword(e.target.value);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    aria-label={showDeactivatePassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowDeactivatePassword((prev) => !prev)}
+                  >
+                    <svg className="icon">
+                      <use href={showDeactivatePassword ? '#icon-eye-off' : '#icon-eye'} />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <div className="modal-buttons">
+                <button
+                  type="button"
+                  className="button button--outline"
+                  disabled={savingDeactivate}
+                  onClick={() => setDeactivatingAccount(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="button button--danger"
+                  disabled={savingDeactivate}
+                >
+                  {savingDeactivate ? 'Deactivating...' : 'Deactivate Account'}
+                </button>
+              </div>
+            </form>
+          </section>
         </div>
-      </form>
-    </div>
-  </div>
-)}
+      )}
     </>
   );
 }
