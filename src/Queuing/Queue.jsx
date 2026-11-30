@@ -6,6 +6,7 @@ import QueueNumberStep from './QueueNumberStep';
 import { createQueueTicket } from '../lib/queueService';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', null, '0', 'backspace'];
+const MAX_PAX = 20;
 
 export default function Queue() {
   const [digits, setDigits] = useState('');
@@ -32,14 +33,25 @@ export default function Queue() {
       return;
     }
 
-    if (digits.length < 2) {
-      setDigits((prev) => `${prev}${key}`);
+    if (digits.length >= 2) return;
+
+    const nextDigits = digits === '0' ? key : `${digits}${key}`;
+    if (Number(nextDigits) > MAX_PAX) {
+      showToast(`Maximum of ${MAX_PAX} diners per queue.`);
+      return;
     }
+
+    setDigits(nextDigits);
   }
 
   function handleGenerateClick() {
-    if (!digits || Number(digits) <= 0) {
+    const paxNum = Number(digits);
+    if (!digits || paxNum <= 0) {
       showToast('Please enter the number of diners.');
+      return;
+    }
+    if (paxNum > MAX_PAX) {
+      showToast(`Maximum of ${MAX_PAX} diners per queue.`);
       return;
     }
     setStep('confirm');

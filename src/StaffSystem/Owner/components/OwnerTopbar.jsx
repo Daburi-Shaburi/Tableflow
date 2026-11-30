@@ -1,7 +1,7 @@
 import { useStaffHeader } from '../../Shared/useStaffHeader';
 
 export default function OwnerTopbar({ onOpenMenu, user, userName }) {
-  const { currentTime, lastName } = useStaffHeader(user, userName || 'Owner');
+  const { currentTime, firstName } = useStaffHeader(user, userName || 'Owner');
 
   return (
     <header className="topbar">
@@ -24,7 +24,7 @@ export default function OwnerTopbar({ onOpenMenu, user, userName }) {
         </div>
         <div className="topbar-user">
           <svg className="icon"><use href="#icon-user" /></svg>
-          <span>Hi, {lastName}!</span>
+          <span>Hi, {firstName}!</span>
         </div>
       </div>
     </header>

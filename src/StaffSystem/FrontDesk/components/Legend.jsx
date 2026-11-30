@@ -1,13 +1,16 @@
 const BASE_ITEMS = [
   { dot: 'available', label: 'Available' },
   { dot: 'occupied', label: 'Occupied' },
+  { dot: 'expired', label: 'Time out' },
   { dot: 'billing', label: 'Billing out' },
 ];
 
 export const TIMER_LEGEND_ITEMS = [
-  ...BASE_ITEMS,
+  { dot: 'available', label: 'Available' },
+  { dot: 'occupied', label: 'Occupied' },
   { dot: 'warning', label: 'Almost out of time' },
-  { dot: 'expired', label: 'Time is up' },
+  { dot: 'expired', label: 'Time out' },
+  { dot: 'billing', label: 'Billing out' },
 ];
 
 // className examples: '' | 'legend--bar' | 'legend--center'

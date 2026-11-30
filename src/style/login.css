@@ -1,85 +1,72 @@
 /* =====================================================
-   UNLTD 199 - Front Desk Login
-   MAIN STYLESHEET (used by login.html)
-   -----------------------------------------------------
-   1. Colors and settings (EDIT COLORS HERE)
-   2. Page and background picture
-   3. Logo and heading
-   4. Form fields
-   5. Buttons
-   6. Forgot Password pop-up
+   UNLTD 199 - Staff Login
+   MAIN STYLESHEET (scoped under .login-page to prevent
+   any overlap or bleed from dashboard stylesheets)
    ===================================================== */
 
+.login-page {
+  --login-primary: #9b4733;
+  --login-button: #b05a3c;
+  --login-button-hover: #96472c;
+  --login-dark: #5a1d16;
+  --login-page-fallback: #f6e8d2;
+  --login-field: #fffaf0;
+  --login-border: #e3cfb8;
+  --login-text-dark: #1a1a1a;
+  --login-text-muted: #857468;
+  --login-error: #c0392b;
 
-/* =====================================================
-   1. COLORS AND SETTINGS
-   ===================================================== */
-:root {
-  --color-primary: #9b4733;        /* headings, links */
-  --color-button: #b05a3c;         /* Log In button */
-  --color-button-hover: #96472c;
-  --color-dark: #5a1d16;           /* dark red-brown (pop-up top bar) */
-  --color-page-fallback: #f6e8d2;  /* shows if the background picture is missing */
-  --color-field: #fffaf0;          /* input boxes */
-  --color-border: #e3cfb8;
-  --color-text-dark: #1a1a1a;
-  --color-text-muted: #9a8c80;
-  --color-error: #c0392b;
+  --login-font-heading: "Khand", "Segoe UI", Arial, sans-serif;
+  --login-font-body: "Inter", "Segoe UI", Arial, sans-serif;
 
-  --font-heading: "Khand", "Segoe UI", Arial, sans-serif;
-  --font-body: "Inter", "Segoe UI", Arial, sans-serif;
+  --login-radius-sm: 10px;
+  --login-radius-md: 18px;
+  --login-shadow-soft: 0 4px 12px rgba(58, 22, 14, 0.18);
 
-  --radius-small: 8px;
-  --radius-medium: 14px;
-  --shadow-soft: 0 3px 6px rgba(0, 0, 0, 0.25);
-}
-
-[hidden] {
-  display: none !important;
-}
-
-
-/* =====================================================
-   2. PAGE AND BACKGROUND PICTURE
-   ===================================================== */
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
-
-body {
   min-height: 100vh;
-  font-family: var(--font-body);
-  color: var(--color-text-dark);
-  background-color: var(--color-page-fallback);
+  min-height: 100dvh;
+  width: 100%;
+  font-family: var(--login-font-body);
+  color: var(--login-text-dark);
+  background-color: var(--login-page-fallback);
 
-  /* BACKGROUND PICTURE: scaled to fit better and not be overly zoomed in */
-  background-image: url("login-bg.png");
+  /* Blurred background matching Queue kiosk */
+  background-image: url("../Queuing/blurred-bg.png");
   background-size: cover;
-  background-position: center center;
+  background-position: center top;
   background-repeat: no-repeat;
   background-attachment: fixed;
 
-  overflow-x: hidden; /* stops sideways scrolling */
+  overflow-x: hidden;
+  box-sizing: border-box;
 }
 
-.login-screen {
+.login-page *,
+.login-page *::before,
+.login-page *::after {
+  box-sizing: border-box;
+}
+
+.login-page .login-screen {
   min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 24px 24px 48px;
+  justify-content: flex-start;
+  padding: 20px 24px 48px;
 }
 
-.icon-sprite {
+.login-page .icon-sprite {
   position: absolute;
   width: 0;
   height: 0;
   overflow: hidden;
+  pointer-events: none;
 }
 
-.icon {
+.login-page .icon {
   width: 1.25em;
   height: 1.25em;
   flex-shrink: 0;
@@ -90,284 +77,357 @@ body {
   stroke-linejoin: round;
 }
 
-.icon--huge {
-  width: 64px;
-  height: 64px;
+.login-page .icon--huge {
+  width: 60px;
+  height: 60px;
 }
 
+/* =====================================================
+   LOGO SPACER & FROSTED LOGIN CARD
+   blurred-bg.png contains the top UNLTD 199 logo (~17% height).
+   This responsive spacer guarantees the login card sits cleanly
+   below the logo without overlapping on any aspect ratio.
+   ===================================================== */
+.login-page .login-logo {
+  height: clamp(115px, max(12vw, 19vh), 240px);
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.login-page .login-panel {
+  width: 100%;
+  max-width: 500px;
+  background: rgba(254, 248, 236, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(227, 207, 184, 0.9);
+  border-radius: var(--login-radius-md);
+  padding: 34px 36px 36px;
+  box-shadow: 0 14px 38px rgba(58, 22, 14, 0.16);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.login-page .login-title {
+  margin: 0;
+  font-family: var(--login-font-heading);
+  font-size: clamp(2rem, 3.2vw, 2.5rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.6px;
+  text-align: center;
+  color: var(--login-dark);
+}
+
+.login-page .login-subtitle {
+  margin: 8px 0 26px;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--login-text-muted);
+}
 
 /* =====================================================
-   3. LOGO AND HEADING
+   FORM FIELDS (explicit padding prevents icon/text overlap)
    ===================================================== */
-.login-logo {
-  height: clamp(140px, 26vh, 260px);
-  width: 100%;
+.login-page #login-form {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  gap: 0;
 }
 
-.login-panel {
-  width: 100%;
-  max-width: 580px;
+.login-page .field {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0 0 18px;
 }
 
-.login-title {
-  font-family: var(--font-heading);
-  font-size: 2.6rem;
-  font-weight: 600;
-  letter-spacing: 1px;
-  text-align: center;
-  color: var(--color-text-dark);
-}
-
-.login-subtitle {
-  margin: 8px 0 32px;
-  font-size: 0.85rem;
-  text-align: center;
-  color: var(--color-text-muted);
-}
-
-
-/* =====================================================
-   4. FORM FIELDS
-   ===================================================== */
-.field {
-  margin-bottom: 20px;
-}
-
-.field-label {
+.login-page .field-label {
   display: block;
-  margin-bottom: 8px;
-  font-family: var(--font-heading);
-  font-size: 1.25rem;
-  font-weight: 500;
-  letter-spacing: 0.5px;
+  margin: 0 0 7px;
+  font-family: var(--login-font-heading);
+  font-size: 1.18rem;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  color: var(--login-dark);
+  text-transform: none;
 }
 
-.input-wrap {
+.login-page .input-wrap {
   position: relative;
   display: flex;
   align-items: center;
-  background-color: var(--color-field);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-small);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.18);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  width: 100%;
+  padding: 0;
+  background-color: var(--login-field);
+  border: 1.5px solid var(--login-border);
+  border-radius: var(--login-radius-sm);
+  box-shadow: 0 2px 5px rgba(58, 22, 14, 0.08);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
 }
 
-.input-wrap:focus-within {
-  border-color: var(--color-button);
-  box-shadow: 0 0 0 3px rgba(176, 90, 60, 0.25);
+.login-page .input-wrap:hover {
+  border-color: #d2b497;
 }
 
-.input-wrap--error {
-  border-color: var(--color-error);
+.login-page .input-wrap:focus-within {
+  background-color: #ffffff;
+  border-color: var(--login-button);
+  box-shadow: 0 0 0 3.5px rgba(176, 90, 60, 0.22);
 }
 
-.login-panel .input-wrap .input-icon,
-.input-icon {
+.login-page .input-wrap--error {
+  border-color: var(--login-error);
+  background-color: #fff6f5;
+}
+
+.login-page .input-wrap--error:focus-within {
+  border-color: var(--login-error);
+  box-shadow: 0 0 0 3.5px rgba(192, 57, 43, 0.18);
+}
+
+.login-page .input-icon {
   position: absolute;
-  left: 14px;
+  left: 15px;
   top: 50%;
   transform: translateY(-50%);
-  width: 26px;
-  height: 26px;
-  color: var(--color-text-muted);
+  width: 22px;
+  height: 22px;
+  color: var(--login-primary);
   pointer-events: none;
   z-index: 1;
 }
 
-.login-panel .input-wrap .input,
-.input {
+.login-page .input {
   width: 100%;
-  min-height: 56px;
-  padding: 14px 16px 14px 56px;
+  min-height: 52px;
+  padding: 13px 16px 13px 48px;
   background: transparent;
   border: none;
-  border-radius: 0;
+  border-radius: var(--login-radius-sm);
   box-shadow: none;
-  font-family: var(--font-body);
-  font-size: 1rem;
-  color: var(--color-text-dark);
+  font-family: var(--login-font-body);
+  font-size: 0.98rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--login-text-dark);
 }
 
-.login-panel .input-wrap .input:focus,
-.input:focus {
+.login-page .input:focus {
   outline: none;
   box-shadow: none;
+  background: transparent;
 }
 
-.login-panel .input-wrap .input::placeholder,
-.input::placeholder {
-  color: var(--color-text-muted);
+.login-page .input::placeholder {
+  color: #a69589;
+  font-weight: 400;
 }
 
-.login-panel .input-wrap .input--with-button,
-.input--with-button {
+.login-page .input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.login-page .input--with-button {
   padding-right: 48px;
 }
 
-/* The show / hide password text/emoji button */
-.show-password-button {
+.login-page .show-password-button {
   position: absolute;
-  right: 12px;
+  right: 10px;
   top: 50%;
   transform: translateY(-50%);
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
   background: transparent;
   border: none;
-  font-size: 1.25rem;
-  display: none; /* hidden until user types */
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  padding: 4px;
-  color: var(--color-text-muted);
-}
-
-.show-password-button:hover {
-  color: var(--color-primary);
-}
-
-.field-error {
-  margin-top: 6px;
-  font-size: 0.8rem;
-  color: var(--color-error);
-}
-
-.login-links {
-  display: flex;
-  justify-content: flex-end;
-  margin: -6px 0 18px;
-}
-
-.link-button {
-  padding: 6px 2px;
-  background: none;
-  border: none;
-  font-family: var(--font-heading);
-  font-size: 1rem;
-  letter-spacing: 0.3px;
-  color: var(--color-primary);
-  cursor: pointer;
-}
-
-.link-button:hover {
-  text-decoration: underline;
-}
-
-.form-error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
-  padding: 10px 14px;
-  background-color: #fdecea;
-  border: 1px solid #f1b9b2;
-  border-radius: var(--radius-small);
-  font-size: 0.85rem;
-  color: var(--color-error);
-}
-
-
-/* =====================================================
-   5. BUTTONS
-   ===================================================== */
-.button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 56px;
-  padding: 14px 32px;
-  border: 1.5px solid transparent;
-  border-radius: var(--radius-small);
-  font-family: var(--font-body);
-  font-size: 1.05rem;
-  font-weight: 700;
   cursor: pointer;
-  box-shadow: var(--shadow-soft);
-  transition: background-color 0.15s, transform 0.1s;
+  padding: 0;
+  color: var(--login-text-muted);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 
-.button:active {
-  transform: scale(0.98);
+.login-page .show-password-button--visible {
+  opacity: 1;
+  pointer-events: auto;
 }
 
-.button--primary {
-  background-color: var(--color-button);
+.login-page .show-password-button:hover {
+  color: var(--login-primary);
+  background-color: rgba(155, 71, 51, 0.08);
+}
+
+.login-page .show-password-button:focus-visible {
+  outline: 2px solid var(--login-button);
+  outline-offset: 1px;
+}
+
+.login-page .field-error {
+  margin: 6px 2px 0;
+  min-height: 0;
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--login-error);
+}
+
+.login-page .login-links {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin: -4px 0 18px;
+}
+
+.login-page .link-button {
+  padding: 4px 2px;
+  background: none;
+  border: none;
+  font-family: var(--login-font-heading);
+  font-size: 1.02rem;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  color: var(--login-primary);
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.login-page .link-button:hover {
+  color: var(--login-dark);
+  text-decoration: underline;
+}
+
+.login-page .form-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 11px 14px;
+  background-color: #fdecea;
+  border: 1px solid #f1b9b2;
+  border-radius: var(--login-radius-sm);
+  font-size: 0.88rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--login-error);
+}
+
+/* =====================================================
+   SUBMIT & MODAL BUTTONS
+   ===================================================== */
+.login-page .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 13px 28px;
+  border: 1.5px solid transparent;
+  border-radius: var(--login-radius-sm);
+  font-family: var(--login-font-body);
+  font-size: 1.02rem;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  box-shadow: var(--login-shadow-soft);
+  transition: background-color 0.18s ease, transform 0.1s ease, opacity 0.18s ease;
+}
+
+.login-page .button:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.login-page .button:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.login-page .button--primary {
+  background-color: var(--login-button);
   color: #ffffff;
 }
 
-.button--primary:hover {
-  background-color: var(--color-button-hover);
+.login-page .button--primary:hover:not(:disabled) {
+  background-color: var(--login-button-hover);
 }
 
-.button--full {
+.login-page .button--full {
   width: 100%;
 }
 
-
 /* =====================================================
-   6. FORGOT PASSWORD POP-UP
+   FORGOT PASSWORD MODAL
    ===================================================== */
-.modal-overlay {
+.login-page .modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 100;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background-color: rgba(70, 25, 15, 0.45);
-  backdrop-filter: blur(6px);
+  background-color: rgba(58, 22, 14, 0.48);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
 }
 
-.modal {
+.login-page .modal {
   width: 100%;
-  max-width: 480px;
+  max-width: 440px;
   background-color: #fffaf0;
-  border-radius: var(--radius-small);
+  border: 1px solid var(--login-border);
+  border-radius: 14px;
   overflow: hidden;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32);
 }
 
-.modal-bar {
-  height: 28px;
-  background-color: var(--color-dark);
+.login-page .modal-bar {
+  height: 24px;
+  background-color: var(--login-dark);
 }
 
-.modal-body {
+.login-page .modal-body {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 32px;
+  padding: 28px 28px 26px;
   text-align: center;
-  color: var(--color-primary);
+  color: var(--login-primary);
 }
 
-.modal-title {
-  font-family: var(--font-heading);
+.login-page .modal-title {
+  margin: 2px 0 0;
+  font-family: var(--login-font-heading);
   font-size: 1.5rem;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.5px;
   text-transform: uppercase;
+  color: var(--login-dark);
 }
 
-.modal-text {
+.login-page .modal-text {
+  margin: 0;
   max-width: 340px;
-  font-size: 1rem;
+  font-size: 0.96rem;
   line-height: 1.5;
-  color: var(--color-text-dark);
+  color: var(--login-text-dark);
 }
 
-.modal-buttons {
+.login-page .modal-buttons {
   display: flex;
   justify-content: center;
-  margin-top: 16px;
+  width: 100%;
+  margin-top: 14px;
 }
 
-.modal-buttons .button {
-  min-width: 160px;
-  min-height: 50px;
+.login-page .modal-buttons .button {
+  min-width: 150px;
+  min-height: 46px;
 }

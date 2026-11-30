@@ -2,7 +2,7 @@ import Icon from '../components/Icon';
 import { useStaffHeader } from '../../Shared/useStaffHeader';
 
 export default function Topbar({ user, onMenuClick }) {
-  const { currentTime, lastName } = useStaffHeader(user, 'Front Desk');
+  const { currentTime, firstName } = useStaffHeader(user, 'Front Desk');
 
   return (
     <header className="topbar">
@@ -25,7 +25,7 @@ export default function Topbar({ user, onMenuClick }) {
         </div>
         <div className="topbar-user">
           <Icon name="user" />
-          <span>Hi, {lastName}!</span>
+          <span>Hi, {firstName}!</span>
         </div>
       </div>
     </header>

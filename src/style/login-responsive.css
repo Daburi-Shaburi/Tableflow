@@ -1,44 +1,86 @@
 /* =====================================================
-   UNLTD 199 - Front Desk Login
-   RESPONSIVE STYLES
-   -----------------------------------------------------
-   Loaded AFTER login.css, so these rules override it.
-   Tablet: up to 900px wide
-   Phone:  up to 600px wide
+   UNLTD 199 - Staff Login
+   RESPONSIVE STYLES (scoped under .login-page)
    ===================================================== */
-
 
 /* ---------- TABLET ---------- */
 @media (max-width: 900px) {
-  .login-logo {
-    height: clamp(150px, 28vh, 280px);
+  .login-page {
+    background-attachment: scroll;
   }
 
-  .login-title {
-    font-size: 2.2rem;
+  .login-page .login-logo {
+    height: clamp(105px, max(14vw, 17vh), 195px);
+  }
+
+  .login-page .login-panel {
+    max-width: 460px;
+    padding: 28px 28px 30px;
+  }
+
+  .login-page .login-title {
+    font-size: 2.15rem;
   }
 }
 
-
 /* ---------- PHONE ---------- */
 @media (max-width: 600px) {
-  .login-screen {
-    padding: 16px 16px 32px;
+  .login-page .login-screen {
+    padding: 14px 16px 28px;
   }
 
-  .login-logo {
-    height: 150px;
+  .login-page .login-logo {
+    height: clamp(92px, 16vh, 145px);
   }
 
-  .login-title {
-    font-size: 2rem;
+  .login-page .login-panel {
+    padding: 24px 20px 26px;
+    border-radius: 14px;
   }
 
-  .login-subtitle {
-    margin-bottom: 24px;
+  .login-page .login-title {
+    font-size: 1.9rem;
   }
 
-  .modal-body {
-    padding: 24px 20px;
+  .login-page .login-subtitle {
+    margin-bottom: 20px;
+    font-size: 0.86rem;
+  }
+
+  .login-page .field {
+    margin-bottom: 15px;
+  }
+
+  .login-page .input {
+    min-height: 48px;
+    font-size: 1rem; /* prevents iOS zoom on focus */
+  }
+
+  .login-page .button {
+    min-height: 48px;
+  }
+
+  .login-page .modal-body {
+    padding: 24px 20px 22px;
+  }
+}
+
+/* ---------- SHORT LANDSCAPE VIEWPORTS ---------- */
+@media (max-height: 700px) {
+  .login-page .login-screen {
+    padding-top: 12px;
+    padding-bottom: 24px;
+  }
+
+  .login-page .login-logo {
+    height: clamp(85px, 16vh, 130px);
+  }
+
+  .login-page .login-panel {
+    padding: 22px 26px 24px;
+  }
+
+  .login-page .login-subtitle {
+    margin-bottom: 18px;
   }
 }

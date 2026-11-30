@@ -119,11 +119,16 @@ export function calculateEstimatedWaitTime(waitingAhead = 0) {
  * @param {string} [options.prefix] - Custom prefix if specified
  * @returns {Promise<{ queue_id: number|string, queue_number: string, pax: number, waitTime: string }>}
  */
+export const MAX_QUEUE_PAX = 20;
+
 export async function createQueueTicket(options = {}) {
   // 0. Validate pax
   const numPax = parseInt(options.pax, 10);
   if (!Number.isInteger(numPax) || numPax <= 0) {
     throw new Error('Invalid number of diners.');
+  }
+  if (numPax > MAX_QUEUE_PAX) {
+    throw new Error(`Maximum of ${MAX_QUEUE_PAX} diners per queue.`);
   }
 
   // 1. Verify connection to Supabase and tbl_queue

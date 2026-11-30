@@ -63,15 +63,25 @@ export async function POST(request) {
       );
     }
 
-    // 2. Determine prefix
+    // 2. Validate pax and determine prefix
     let prefix = (body.prefix || 'A').toUpperCase().trim();
-    if (body.pax) {
+    if (body.pax !== undefined && body.pax !== null && body.pax !== '') {
       const numPax = parseInt(body.pax, 10);
-      if (!isNaN(numPax)) {
-        if (numPax <= 2) prefix = 'A';
-        else if (numPax <= 4) prefix = 'B';
-        else prefix = 'C';
+      if (isNaN(numPax) || numPax <= 0) {
+        return NextResponse.json(
+          { message: 'Invalid number of diners.' },
+          { status: 400 }
+        );
       }
+      if (numPax > 20) {
+        return NextResponse.json(
+          { message: 'Maximum of 20 diners per queue.' },
+          { status: 400 }
+        );
+      }
+      if (numPax <= 2) prefix = 'A';
+      else if (numPax <= 4) prefix = 'B';
+      else prefix = 'C';
     }
 
     // 3. Daily 24-hour reset sequence calculation

@@ -43,7 +43,7 @@ function ReceiptContent({ receipt }) {
 }
 
 export default function CashierDashboard({ user, onLogout, staffId = null }) {
-  const { currentTime, lastName } = useStaffHeader(user, 'Cashier');
+  const { currentTime, firstName } = useStaffHeader(user, 'Cashier');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // null | 'pay' | 'receipt' | 'confirm'
   const [selectedBill, setSelectedBill] = useState(null);
@@ -99,7 +99,7 @@ export default function CashierDashboard({ user, onLogout, staffId = null }) {
           </div>
           <div className="user-chip">
             <i data-icon="user" />
-            <span id="userName">Hi, {lastName}!</span>
+            <span id="userName">Hi, {firstName}!</span>
           </div>
         </div>
       </header>

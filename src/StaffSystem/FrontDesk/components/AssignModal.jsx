@@ -39,7 +39,7 @@ export default function AssignModal({
         {tables.map((t) => (
           <TableCard
             key={t.table_id}
-            table={t}
+            table={t.state === 'warning' ? { ...t, state: 'occupied' } : t}
             selected={selectedIds.includes(t.table_id)}
             disabled={t.state !== 'available'}
             onClick={() => onToggle && onToggle(t.table_id)}

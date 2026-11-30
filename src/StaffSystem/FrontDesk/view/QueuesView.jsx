@@ -55,7 +55,11 @@ export default function QueuesView({
           <Legend />
           <div className="table-grid">
             {tables.map((t) => (
-              <TableCard key={t.table_id} table={t} showTimer />
+              <TableCard
+                key={t.table_id}
+                table={t.state === 'warning' ? { ...t, state: 'occupied' } : t}
+                showTimer
+              />
             ))}
           </div>
         </Panel>

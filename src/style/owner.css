@@ -22,8 +22,18 @@
 .stat-card > div { min-width: 0; }
 .stat-icon--occupied { background: #efe4f5; color: #6b3f8c; }
 
-/* ---------- inputs ---------- */
-.input, .select {
+/* ---------- inputs (scoped to .owner-page to prevent cashier.css collisions) ---------- */
+.owner-page .input-wrap {
+  position: relative;
+  display: block;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.owner-page .input-wrap:focus-within { border: none; box-shadow: none; }
+.owner-page .input, .owner-page .select {
   width: 100%; min-height: 50px; padding: 10px 14px;
   background-color: #fbf8f4; color: var(--ink);
   border: 1.5px solid var(--line); border-radius: 14px;
@@ -31,29 +41,31 @@
   box-shadow: 0 2px 6px rgba(90, 29, 22, 0.06);
   transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
 }
-.input::placeholder { color: #b3a299; font-weight: 400; }
-.input:hover, .select:hover { border-color: #d3b8a4; }
-.input:focus, .select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px rgba(155, 61, 40, 0.15); background-color: #fff; }
-.select {
+.owner-page .input::placeholder { color: #b3a299; font-weight: 400; }
+.owner-page .input:hover, .owner-page .select:hover { border-color: #d3b8a4; }
+.owner-page .input:focus, .owner-page .select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px rgba(155, 61, 40, 0.15); background-color: #fff; }
+.owner-page .select {
   appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 40px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a6b63' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 12px center; background-size: 18px;
 }
-.input-wrap { position: relative; }
-.input-icon { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; color: var(--brand); pointer-events: none; }
-.input.has-icon, .select.has-icon { padding-left: 48px; }
+.owner-page .select option { color: var(--ink); }
+.owner-page .input-icon { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; color: var(--brand); pointer-events: none; z-index: 2; }
+.owner-page .input.has-icon, .owner-page .select.has-icon { padding-left: 48px; }
 
-.field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.field > label {
+.owner-page .field { display: flex; flex-direction: column; gap: 8px; margin: 0; min-width: 0; }
+.owner-page .field > label {
+  display: flex; align-items: baseline; gap: 6px; margin: 0;
   font-size: 0.78rem; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; color: var(--muted);
 }
-.field--left { text-align: left; width: 100%; }
-.field--action { justify-content: flex-end; }
-.field--action .button { width: 100%; min-height: 50px; }
-.field-error { min-height: 1.1em; font-size: 0.8rem; font-weight: 500; color: var(--danger); margin: 6px 0 0; }
-.field-error:empty { min-height: 0; margin: 0; }
-.field-error--pad { padding: 0 20px 10px; }
-.field--invalid .input, .field--invalid .select { border-color: var(--danger); background-color: var(--danger-soft); }
+.owner-page .label-hint { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 0.78rem; color: var(--muted); }
+.owner-page .field--left { text-align: left; width: 100%; }
+.owner-page .field--action { justify-content: flex-end; }
+.owner-page .field--action .button { width: 100%; min-height: 50px; }
+.owner-page .field-error { min-height: 1.1em; font-size: 0.8rem; font-weight: 500; color: var(--danger); margin: 6px 0 0; }
+.owner-page .field-error:empty { min-height: 0; margin: 0; }
+.owner-page .field-error--pad { padding: 0 20px 10px; }
+.owner-page .field--invalid .input, .owner-page .field--invalid .select { border-color: var(--danger); background-color: var(--danger-soft); }
 
 /* ---------- filter panels ---------- */
 .filter-panel { margin-bottom: 20px; }
@@ -171,20 +183,20 @@
 .report-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
 /* ---------- table configuration ---------- */
-.summary-strip { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
-.summary-item { display: flex; align-items: center; gap: 14px; padding: 14px 20px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-card); min-width: 220px; }
-.table-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
-.table-card { position: relative; padding: 18px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-card); display: flex; align-items: center; gap: 14px; min-height: 90px; }
-.table-card-info { display: flex; flex-direction: column; gap: 4px; }
-.table-card-icon { width: 44px; height: 44px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); border-radius: 12px; flex: none; }
-.table-card-icon .icon { width: 24px; height: 24px; }
-.table-card-name { font-size: 1.05rem; font-weight: 700; color: var(--brand-dark); }
-.table-card-seats { font-size: 0.88rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-.table-card-seats .icon { width: 15px; height: 15px; }
-.table-card-delete { position: absolute; bottom: 12px; right: 12px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 6px; border: 1px solid #fecaca; background: #fff5f5; color: #dc2626; cursor: pointer; transition: all 0.15s ease; padding: 0; }
-.table-card-delete:hover { background: #dc2626; color: #fff; border-color: #dc2626; }
-.table-card-delete .icon { width: 15px; height: 15px; }
-.table-card .button { margin-top: 8px; width: 100%; }
+.owner-page .summary-strip { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
+.owner-page .summary-item { display: flex; align-items: center; gap: 14px; padding: 14px 20px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-card); min-width: 220px; }
+.owner-page .table-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
+.owner-page .table-card { position: relative; padding: 18px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-card); display: flex; align-items: center; gap: 14px; min-height: 90px; }
+.owner-page .table-card-info { display: flex; flex-direction: column; gap: 4px; }
+.owner-page .table-card-icon { width: 44px; height: 44px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); border-radius: 12px; flex: none; }
+.owner-page .table-card-icon .icon { width: 24px; height: 24px; }
+.owner-page .table-card-name { font-size: 1.05rem; font-weight: 700; color: var(--brand-dark); }
+.owner-page .table-card-seats { font-size: 0.88rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.owner-page .table-card-seats .icon { width: 15px; height: 15px; }
+.owner-page .table-card-delete { position: absolute; bottom: 12px; right: 12px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 6px; border: 1px solid #fecaca; background: #fff5f5; color: #dc2626; cursor: pointer; transition: all 0.15s ease; padding: 0; }
+.owner-page .table-card-delete:hover { background: #dc2626; color: #fff; border-color: #dc2626; }
+.owner-page .table-card-delete .icon { width: 15px; height: 15px; }
+.owner-page .table-card .button { margin-top: 8px; width: 100%; }
 
 /* ---------- backup ---------- */
 .backup-settings { display: grid; gap: 18px; }
@@ -265,3 +277,256 @@
 .data-table--menu th:nth-child(6) { width: 224px; }
 .data-table--menu .cell-actions { flex-wrap: nowrap; }
 .toolbar--ing { display: grid; grid-template-columns: 2fr 1fr; align-items: end; gap: 14px; }
+
+/* ---------- manage staff accounts & register account ---------- */
+.owner-page .filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--brand-dark);
+  white-space: nowrap;
+}
+.owner-page .filter .icon { width: 18px; height: 18px; color: var(--brand); }
+.owner-page .select--filter { width: 200px; min-height: 44px; }
+
+.owner-page .staff-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 760px;
+}
+.owner-page .staff-table thead th {
+  padding: 15px 20px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: left;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+.owner-page .staff-table tbody tr {
+  border-bottom: 1px solid var(--line);
+  transition: background-color 0.15s ease;
+}
+.owner-page .staff-table tbody tr:last-child { border-bottom: none; }
+.owner-page .staff-table tbody tr:hover { background: #fcf6ef; }
+.owner-page .staff-table td {
+  padding: 14px 20px;
+  font-size: 0.94rem;
+  color: var(--ink);
+  vertical-align: middle;
+}
+.owner-page .staff-table .cell-name {
+  font-weight: 600;
+  color: var(--brand-dark);
+}
+.owner-page .staff-table .cell-email {
+  color: var(--muted);
+  word-break: break-word;
+}
+.owner-page .staff-table .col-actions {
+  width: 175px;
+  text-align: left;
+  white-space: nowrap;
+}
+.owner-page .staff-table tbody tr.staff-row--inactive {
+  background: #f9dedc;
+  color: #5c140e;
+}
+.owner-page .staff-table tbody tr.staff-row--inactive:hover {
+  background: #f4cfc9;
+}
+.owner-page .staff-table tbody tr.staff-row--inactive .cell-name,
+.owner-page .staff-table tbody tr.staff-row--inactive td {
+  color: #5c140e;
+}
+
+.owner-page .inactive-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(162, 43, 33, 0.14);
+  color: #8f1d14;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.owner-page .role-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 112px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(42, 31, 27, 0.15);
+}
+.owner-page .role-badge--front-desk { background: #6b3a7d; }
+.owner-page .role-badge--waiter { background: #a8561a; }
+.owner-page .role-badge--cashier { background: #3a7d2a; }
+.owner-page .role-badge--inventory-staff { background: #2b5f8f; }
+.owner-page .role-badge--owner { background: #7a5a12; }
+.owner-page .role-badge--admin { background: #5a1d16; }
+
+.owner-page .row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.owner-page .action-btn {
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: none;
+  border-radius: 10px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(42, 31, 27, 0.18);
+  transition: transform 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+.owner-page .action-btn .icon { width: 17px; height: 17px; }
+.owner-page .action-btn--edit {
+  width: auto;
+  padding: 0 14px;
+  background: var(--brand);
+}
+.owner-page .action-btn--edit:hover:not(:disabled) {
+  background: var(--brand-dark);
+  transform: translateY(-1px);
+}
+.owner-page .action-btn--delete {
+  width: 38px;
+  padding: 0;
+  background: var(--danger);
+}
+.owner-page .action-btn--delete:hover:not(:disabled) {
+  background: #a22b21;
+  transform: translateY(-1px);
+}
+.owner-page .action-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.owner-page .form-error {
+  margin: 0;
+  padding: 11px 14px;
+  background: var(--danger-soft, #fdecea);
+  border: 1px solid #f1b9b2;
+  border-radius: 10px;
+  color: var(--danger);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.owner-page .form-success {
+  margin: 0;
+  padding: 11px 14px;
+  background: #e6f4ec;
+  border: 1px solid #bfe0cc;
+  border-radius: 10px;
+  color: var(--available);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.owner-page .form-section + .form-section {
+  margin-top: 26px;
+  padding-top: 26px;
+  border-top: 1px solid var(--line);
+}
+.owner-page .form-section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 18px;
+  font-size: 0.9rem;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--brand-dark);
+}
+.owner-page .form-section-title .icon { width: 20px; height: 20px; color: var(--brand); }
+
+.owner-page .form-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 20px 18px;
+  align-items: start;
+}
+.owner-page .field--third { grid-column: span 2; }
+.owner-page .field--half { grid-column: span 3; }
+.owner-page .field--sixth { grid-column: span 1; }
+.owner-page #reg-age {
+  background-color: #f3ece4;
+  color: var(--brand-dark);
+  font-weight: 700;
+  cursor: default;
+}
+
+.owner-page .password-wrap .input { padding-right: 48px; }
+.owner-page .password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.owner-page .password-toggle .icon { width: 19px; height: 19px; }
+.owner-page .password-toggle:hover { background: var(--brand-soft); color: var(--brand); }
+
+.owner-page .form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.owner-page #modal-edit-staff,
+.owner-page #modal-deactivate-staff {
+  max-width: 460px;
+}
+.owner-page #modal-edit-staff .modal-body--form,
+.owner-page #modal-deactivate-staff .modal-body--form {
+  width: 100%;
+  align-items: stretch;
+  text-align: left;
+  gap: 16px;
+}
+.owner-page #modal-edit-staff .modal-buttons,
+.owner-page #modal-deactivate-staff .modal-buttons {
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+.owner-page #modal-edit-staff .modal-buttons .button,
+.owner-page #modal-deactivate-staff .modal-buttons .button {
+  flex: 0 0 auto;
+  min-width: 116px;
+}

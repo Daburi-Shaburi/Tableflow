@@ -206,6 +206,7 @@ img {
 .keypad-wrapper {
   width: 100%;
   max-width: 450px;
+  margin: 0 auto;
 }
 
 .keypad-display {
@@ -218,6 +219,8 @@ img {
   padding: 0 16px;
   display: flex;
   align-items: center;
+  justify-content: center;
+  text-align: center;
   font-size: 2rem;
   color: var(--color-text-dark);
 }

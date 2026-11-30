@@ -68,18 +68,47 @@
 .role-badge--cashier { background: var(--role-cashier); }
 .role-badge--inventory-staff { background: var(--role-inventory); }
 .role-badge--owner { background: var(--role-owner); }
+.role-badge--admin { background: #5a1d16; }
 
-.row-actions { display: flex; gap: 10px; }
-.action-btn {
-  width: 42px; height: 42px; display: grid; place-items: center;
-  border: none; border-radius: 10px; color: #fff; cursor: pointer;
-  box-shadow: 0 3px 8px rgba(42, 31, 27, 0.2); transition: transform 0.15s, background-color 0.15s;
+.inactive-tag {
+  display: inline-flex; align-items: center; margin-left: 8px; padding: 2px 8px;
+  border-radius: 999px; background: rgba(162, 43, 33, 0.14); color: #8f1d14;
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.3px; text-transform: uppercase;
 }
-.action-btn .icon { width: 20px; height: 20px; }
-.action-btn--edit { background: var(--brand); }
-.action-btn--delete { background: var(--danger); }
-.action-btn--edit:hover { background: var(--brand-dark); transform: translateY(-2px); }
-.action-btn--delete:hover { background: #a22b21; transform: translateY(-2px); }
+
+.row-actions { display: inline-flex; align-items: center; gap: 8px; }
+.action-btn {
+  height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: none; border-radius: 10px; color: #fff; font-family: inherit; font-size: 0.86rem; font-weight: 600;
+  cursor: pointer; box-shadow: 0 3px 8px rgba(42, 31, 27, 0.2);
+  transition: transform 0.15s, background-color 0.15s, opacity 0.15s;
+}
+.action-btn .icon { width: 17px; height: 17px; }
+.action-btn--edit { width: auto; padding: 0 14px; background: var(--brand); }
+.action-btn--delete { width: 38px; padding: 0; background: var(--danger); }
+.action-btn--edit:hover:not(:disabled) { background: var(--brand-dark); transform: translateY(-2px); }
+.action-btn--delete:hover:not(:disabled) { background: #a22b21; transform: translateY(-2px); }
+.action-btn:disabled { opacity: 0.42; cursor: not-allowed; transform: none; box-shadow: none; }
+
+.admin-page .input-wrap {
+  position: relative; display: block; padding: 0; background: transparent; border: none; box-shadow: none;
+}
+.admin-page .input-wrap:focus-within { border: none; box-shadow: none; }
+.admin-page .input, .admin-page .select {
+  width: 100%; min-height: 48px; padding: 10px 14px;
+  background: #fff8ee; color: var(--ink);
+  border: 1.5px solid var(--line); border-radius: var(--radius-sm);
+}
+.admin-page .input.has-icon, .admin-page .select.has-icon { padding-left: 48px; }
+.admin-page #modal-edit-staff, .admin-page #modal-deactivate-staff { max-width: 460px; }
+.admin-page #modal-edit-staff .modal-body--form,
+.admin-page #modal-deactivate-staff .modal-body--form {
+  width: 100%; align-items: stretch; text-align: left; gap: 16px;
+}
+.admin-page #modal-edit-staff .modal-buttons,
+.admin-page #modal-deactivate-staff .modal-buttons { justify-content: flex-end; margin-top: 6px; }
+.admin-page #modal-edit-staff .modal-buttons .button,
+.admin-page #modal-deactivate-staff .modal-buttons .button { flex: 0 0 auto; min-width: 116px; }
 
 .table-foot {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
