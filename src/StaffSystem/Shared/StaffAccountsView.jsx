@@ -474,7 +474,7 @@ export default function StaffAccountsView({
                         <div className="row-actions">
                           <button
                             type="button"
-                            className="action-btn action-btn--edit"
+                            className="button button--primary button--small"
                             title="Edit staff role"
                             aria-label={`Edit role for ${getFullName(acc)}`}
                             onClick={() => openEditModal(acc)}
@@ -482,10 +482,11 @@ export default function StaffAccountsView({
                             <svg className="icon">
                               <use href="#icon-edit" />
                             </svg>
+                            Edit
                           </button>
                           <button
                             type="button"
-                            className="action-btn action-btn--delete"
+                            className="button button--danger button--small"
                             title="Deactivate account"
                             aria-label={`Deactivate ${getFullName(acc)}`}
                             onClick={() => openDeactivateModal(acc)}
