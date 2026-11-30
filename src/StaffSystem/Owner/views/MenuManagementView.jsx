@@ -460,15 +460,15 @@ export default function MenuManagementView({ user, isVisible }) {
             </div>
           </div>
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table data-table--menu">
               <thead>
                 <tr>
                   <th>Item Name</th>
                   <th>Category</th>
                   <th>Unit</th>
-                  <th className="num">Price</th>
+                  <th>Price</th>
                   <th>Status</th>
-                  <th className="col-actions col-actions--wide">Actions</th>
+                  <th className="col-actions">Actions</th>
                 </tr>
               </thead>
               <tbody id="menu-body">
@@ -491,17 +491,19 @@ export default function MenuManagementView({ user, isVisible }) {
                       </td>
                       <td data-label="Category">{item.category_name}</td>
                       <td data-label="Unit">{item.unit || '—'}</td>
-                      <td data-label="Price" className="num">{formatPeso(item.price)}</td>
+                      <td data-label="Price">{formatPeso(item.price)}</td>
                       <td data-label="Status">
                         <span className={`chip ${item.is_available ? 'chip--ok' : 'chip--warn'}`}>
                           {item.is_available ? 'Available' : 'Unavailable'}
                         </span>
                       </td>
-                      <td data-label="Actions" className="col-actions col-actions--wide">
+                      <td data-label="Actions" className="col-actions">
                         <div className="cell-actions">
                           <button
                             type="button"
-                            className="button button--outline button--small"
+                            className="button button--primary button--small"
+                            title="Edit menu item"
+                            aria-label={`Edit ${item.item_name}`}
                             onClick={() => openEditModal(item)}
                           >
                             <svg className="icon"><use href="#icon-edit" /></svg>
@@ -509,7 +511,9 @@ export default function MenuManagementView({ user, isVisible }) {
                           </button>
                           <button
                             type="button"
-                            className="button button--outline button--outline-danger button--small"
+                            className="button button--danger button--small"
+                            title="Delete menu item"
+                            aria-label={`Delete ${item.item_name}`}
                             onClick={() => openDeleteModal(item)}
                           >
                             <svg className="icon"><use href="#icon-trash" /></svg>
@@ -568,7 +572,7 @@ export default function MenuManagementView({ user, isVisible }) {
           </div>
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th>Ingredient Name</th><th>Category</th><th>Unit of Measurement</th><th className="col-actions col-actions--wide">Actions</th></tr></thead>
+              <thead><tr><th>Ingredient Name</th><th>Category</th><th>Unit of Measurement</th><th className="col-actions">Actions</th></tr></thead>
               <tbody id="ing-body" />
             </table>
           </div>

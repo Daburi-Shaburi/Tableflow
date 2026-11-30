@@ -165,36 +165,47 @@ body {
   border-color: var(--color-error);
 }
 
+.login-panel .input-wrap .input-icon,
 .input-icon {
   position: absolute;
   left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
   width: 26px;
   height: 26px;
   color: var(--color-text-muted);
   pointer-events: none;
+  z-index: 1;
 }
 
+.login-panel .input-wrap .input,
 .input {
   width: 100%;
   min-height: 56px;
   padding: 14px 16px 14px 56px;
   background: transparent;
   border: none;
+  border-radius: 0;
+  box-shadow: none;
   font-family: var(--font-body);
   font-size: 1rem;
   color: var(--color-text-dark);
 }
 
+.login-panel .input-wrap .input:focus,
 .input:focus {
   outline: none;
+  box-shadow: none;
 }
 
+.login-panel .input-wrap .input::placeholder,
 .input::placeholder {
   color: var(--color-text-muted);
 }
 
+.login-panel .input-wrap .input--with-button,
 .input--with-button {
-  padding-right: 56px;
+  padding-right: 48px;
 }
 
 /* The show / hide password text/emoji button */
@@ -216,10 +227,6 @@ body {
 
 .show-password-button:hover {
   color: var(--color-primary);
-}
-
-.input--with-button {
-  padding-right: 48px;
 }
 
 .field-error {

@@ -55,7 +55,7 @@
 .staff-table td { padding: 14px 20px; font-size: 0.95rem; color: var(--ink); vertical-align: middle; }
 .staff-table .cell-name { font-weight: 600; color: var(--brand-dark); }
 .staff-table .cell-email { color: var(--muted); word-break: break-word; }
-.staff-table .col-actions { width: 150px; text-align: left; }
+.staff-table .col-actions { width: 230px; text-align: left; }
 
 .role-badge {
   display: inline-flex; align-items: center; justify-content: center;

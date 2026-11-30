@@ -220,7 +220,6 @@ export default function AdminDashboard({ user, onLogout }) {
           <circle cx="12" cy="12" r="9.5" />
           <path d="M7.8 12.3l3 3 5.5-6" />
         </symbol>
-        <symbol id="icon-edit" viewBox="0 0 24 24"></symbol>
         <symbol id="icon-trash" viewBox="0 0 24 24">
           <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />
         </symbol>
