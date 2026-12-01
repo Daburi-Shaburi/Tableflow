@@ -1,7 +1,7 @@
 'use client';
 
 import { supabase } from '../lib/supabase/client';
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import './order.css';
 import './order-responsive.css';
 
@@ -25,6 +25,13 @@ const FALLBACK_MENU = [
   { menu_item_id: 9, item_name: 'Korean Soju', price: 120, category_name: 'Drinks', description: 'Original flavor distilled spirit' },
   { menu_item_id: 10, item_name: 'Vanilla Ice Cream', price: 55, category_name: 'Desserts', description: 'Rich and creamy dessert' },
 ];
+
+function formatPeso(amount) {
+  return `₱${Number(amount || 0).toLocaleString('en-PH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
 
 function getItemEmoji(item) {
   const cat = String(item.category_name || '').toLowerCase();
@@ -61,10 +68,11 @@ export default function TablesideOrderView({
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'gcash'
-  const [activeModal, setActiveModal] = useState(null); // null | 'item' | 'time-warning' | 'time-up' | 'assist-ask' | 'assist-done' | 'pay-confirm' | 'thanks'
+  const [activeModal, setActiveModal] = useState(null); // null | 'item' | 'time-warning' | 'time-up' | 'assist-ask' | 'assist-done' | 'assist-completed' | 'pay-confirm' | 'thanks'
   const [selectedItem, setSelectedItem] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [submittingOrder, setSubmittingOrder] = useState(false);
+  const pendingAssistanceIdsRef = useRef(new Set());
 
   // Active menu items (from DB or fallback)
   const activeMenu = useMemo(() => {
@@ -117,6 +125,13 @@ export default function TablesideOrderView({
     return list;
   }, [orders]);
 
+  // Completed submitted items only (used for Bill Out computation)
+  const completedItems = useMemo(() => {
+    return submittedItems.filter(
+      (item) => String(item.order_status || '').trim().toLowerCase() === 'completed'
+    );
+  }, [submittedItems]);
+
   // Calculate totals
   const cartTotal = useMemo(() => {
     return cart.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 1), 0);
@@ -130,6 +145,17 @@ export default function TablesideOrderView({
   }, [submittedItems]);
 
   const grandTotal = cartTotal + ordersTotal;
+
+  const initialOrderTotal = (Number(paxCount) || 0) * 199;
+
+  const completedOrdersTotal = useMemo(() => {
+    return completedItems.reduce(
+      (sum, item) => sum + (Number(item.price_at_order || item.price) || 0) * (Number(item.quantity) || 1),
+      0
+    );
+  }, [completedItems]);
+
+  const billOutGrandTotal = initialOrderTotal + completedOrdersTotal;
 
   // Handle Place Order
   const handleSendOrder = async () => {
@@ -156,13 +182,15 @@ export default function TablesideOrderView({
         return;
       }
 
-      const { error } = await supabase
+      const { data: insertedRequest, error } = await supabase
         .from('tbl_AssistanceRequest')
         .insert({
           table_id: table.table_id,
           request_type: 'Assistance',
           status: 'Pending',
-        });
+        })
+        .select('request_id')
+        .single();
 
       if (error) {
         console.error(error);
@@ -174,6 +202,10 @@ export default function TablesideOrderView({
         return;
       }
 
+      if (insertedRequest?.request_id !== undefined && insertedRequest?.request_id !== null) {
+        pendingAssistanceIdsRef.current.add(insertedRequest.request_id);
+      }
+
       setActiveModal('assist-done');
     } catch (err) {
       console.error(err);
@@ -183,6 +215,92 @@ export default function TablesideOrderView({
       );
     }
   };
+
+  useEffect(() => {
+    const tableId = table?.table_id;
+    if (!tableId || isClosed) return;
+
+    let cancelled = false;
+
+    const syncPendingAssistance = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('tbl_AssistanceRequest')
+          .select('request_id, status')
+          .eq('table_id', tableId);
+
+        if (cancelled || error) return;
+
+        const rows = Array.isArray(data) ? data : [];
+        const activePendingIds = new Set(
+          rows
+            .filter((r) => String(r.status || 'Pending').toLowerCase() === 'pending')
+            .map((r) => r.request_id)
+        );
+
+        const completedViaStatus = rows.some(
+          (r) =>
+            pendingAssistanceIdsRef.current.has(r.request_id) &&
+            String(r.status || '').toLowerCase() === 'completed'
+        );
+
+        const resolvedViaDelete = Array.from(pendingAssistanceIdsRef.current).some(
+          (id) => !rows.some((r) => r.request_id === id)
+        );
+
+        pendingAssistanceIdsRef.current = activePendingIds;
+
+        if (completedViaStatus || resolvedViaDelete) {
+          setActiveModal('assist-completed');
+        }
+      } catch {
+        // Ignore transient polling errors
+      }
+    };
+
+    syncPendingAssistance();
+
+    const channel = supabase
+      .channel(`tableside-assistance-${tableId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'tbl_AssistanceRequest',
+        },
+        (payload) => {
+          if (payload.eventType === 'INSERT' && payload.new?.table_id === tableId) {
+            if (String(payload.new?.status || 'Pending').toLowerCase() === 'pending') {
+              pendingAssistanceIdsRef.current.add(payload.new.request_id);
+            }
+          } else if (payload.eventType === 'UPDATE' && payload.new?.table_id === tableId) {
+            if (String(payload.new?.status || '').toLowerCase() === 'completed') {
+              pendingAssistanceIdsRef.current.delete(payload.new.request_id);
+              setActiveModal('assist-completed');
+            }
+          } else if (payload.eventType === 'DELETE') {
+            const deletedId = payload.old?.request_id;
+            if (
+              (deletedId && pendingAssistanceIdsRef.current.has(deletedId)) ||
+              payload.old?.table_id === tableId
+            ) {
+              if (deletedId) pendingAssistanceIdsRef.current.delete(deletedId);
+              setActiveModal('assist-completed');
+            }
+          }
+        }
+      )
+      .subscribe();
+
+    const poll = setInterval(syncPendingAssistance, 3000);
+
+    return () => {
+      cancelled = true;
+      supabase.removeChannel(channel);
+      clearInterval(poll);
+    };
+  }, [table?.table_id, isClosed]);
 
   return (
     <div>
@@ -374,6 +492,18 @@ export default function TablesideOrderView({
               </svg>
               <span>Assistance</span>
             </button>
+
+            <button
+              type="button"
+              className={`nav-button ${activeNav === 'bill' ? 'nav-button--active' : ''}`}
+              data-nav="bill"
+              onClick={() => setActiveNav('bill')}
+            >
+              <svg className="icon">
+                <use href="#icon-receipt" />
+              </svg>
+              <span>Bill Out</span>
+            </button>
           </nav>
 
           <main className="content">
@@ -432,7 +562,7 @@ export default function TablesideOrderView({
                     <div className="menu-card-footer">
                       <div>
                         <div className="menu-card-name">{item.item_name}</div>
-                        <div className="menu-card-price">₱{item.price}</div>
+                        <div className="menu-card-price">{formatPeso(item.price)}</div>
                       </div>
                       <button
                         type="button"
@@ -528,9 +658,9 @@ export default function TablesideOrderView({
                         <div>
                           <span className="status-label" style={{ background: '#fff3cd', color: '#856404' }}>In Cart</span>
                         </div>
-                        <div>₱{item.price}</div>
+                        <div>{formatPeso(item.price)}</div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <strong>₱{item.price * item.quantity}</strong>
+                          <strong>{formatPeso(item.price * item.quantity)}</strong>
                           <button
                             type="button"
                             onClick={() => onRemoveFromCart?.(item.menu_item_id)}
@@ -545,7 +675,7 @@ export default function TablesideOrderView({
 
                     <div className="total-box" style={{ background: '#fffdfa' }}>
                       <span>Cart Subtotal</span>
-                      <span>₱{cartTotal}</span>
+                      <span>{formatPeso(cartTotal)}</span>
                     </div>
                   </div>
                 )}
@@ -573,8 +703,8 @@ export default function TablesideOrderView({
                       <div>
                         <span className="status-label">{item.order_status || 'Pending'}</span>
                       </div>
-                      <div>₱{item.price_at_order || item.price}</div>
-                      <div>₱{(item.price_at_order || item.price) * item.quantity}</div>
+                      <div>{formatPeso(item.price_at_order || item.price)}</div>
+                      <div>{formatPeso((item.price_at_order || item.price) * item.quantity)}</div>
                     </div>
                   ))}
                 </div>
@@ -587,18 +717,7 @@ export default function TablesideOrderView({
 
                 <div className="total-box">
                   <span>Grand Total</span>
-                  <span id="orders-total">₱{grandTotal}</span>
-                </div>
-
-                <div className="panel-actions">
-                  <button
-                    type="button"
-                    className="button button--primary"
-                    id="bill-out-button"
-                    onClick={() => setActiveNav('bill')}
-                  >
-                    Bill Out
-                  </button>
+                  <span id="orders-total">{formatPeso(grandTotal)}</span>
                 </div>
               </div>
             </section>
@@ -624,31 +743,40 @@ export default function TablesideOrderView({
                   <div className="bill-box">
                     <h3 className="box-title">Order Summary</h3>
 
-                    <div className="bill-row bill-row--head">
+                    <div className="orders-row orders-row--head orders-row--bill">
                       <span>Item</span>
                       <span className="cell-center">Qty</span>
                       <span>Price</span>
+                      <span>Total</span>
                     </div>
                     <div id="bill-list">
-                      {submittedItems.map((item, idx) => (
-                        <div key={idx} className="bill-row" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', padding: '8px 0', borderBottom: '1px solid #ebd9c3' }}>
-                          <span>{item.name}</span>
-                          <span className="cell-center">{item.quantity}</span>
-                          <span style={{ textAlign: 'right' }}>₱{(item.price_at_order || item.price) * item.quantity}</span>
+                      <div className="orders-row orders-row--item orders-row--bill">
+                        <div className="item-cell">
+                          <div className="item-cell-name">Unlimited 199 Samgyupsal</div>
                         </div>
-                      ))}
-                      {cart.map((item) => (
-                        <div key={`cart-${item.menu_item_id}`} className="bill-row" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', padding: '8px 0', borderBottom: '1px solid #ebd9c3' }}>
-                          <span>{item.item_name} (Unsent)</span>
-                          <span className="cell-center">{item.quantity}</span>
-                          <span style={{ textAlign: 'right' }}>₱{item.price * item.quantity}</span>
-                        </div>
-                      ))}
+                        <span className="cell-center">{paxCount}</span>
+                        <div>{formatPeso(199)}</div>
+                        <div><strong>{formatPeso(initialOrderTotal)}</strong></div>
+                      </div>
+                      {completedItems.map((item, idx) => {
+                        const unitPrice = Number(item.price_at_order || item.price) || 0;
+                        const itemQty = Number(item.quantity) || 1;
+                        return (
+                          <div key={idx} className="orders-row orders-row--item orders-row--bill">
+                            <div className="item-cell">
+                              <div className="item-cell-name">{item.name}</div>
+                            </div>
+                            <span className="cell-center">{itemQty}</span>
+                            <div>{formatPeso(unitPrice)}</div>
+                            <div><strong>{formatPeso(unitPrice * itemQty)}</strong></div>
+                          </div>
+                        );
+                      })}
                     </div>
 
-                    <div className="total-box total-box--plain">
-                      <span>Total</span>
-                      <span id="bill-total">₱{grandTotal}</span>
+                    <div className="total-box">
+                      <span>Grand Total</span>
+                      <span id="bill-total">{formatPeso(billOutGrandTotal)}</span>
                     </div>
                   </div>
 
@@ -746,7 +874,7 @@ export default function TablesideOrderView({
                 {selectedItem?.item_name || ''}
               </p>
               <p className="item-preview-price" id="item-modal-price">
-                {selectedItem ? `₱${selectedItem.price}` : ''}
+                {selectedItem ? formatPeso(selectedItem.price) : ''}
               </p>
               {selectedItem?.description && (
                 <p style={{ fontSize: '0.88rem', color: '#8a7468', marginTop: '4px' }}>
@@ -810,7 +938,7 @@ export default function TablesideOrderView({
                 id="item-confirm-button"
                 onClick={handleConfirmAddToCart}
               >
-                Confirm (₱{(selectedItem?.price || 0) * quantity})
+                Confirm ({formatPeso((selectedItem?.price || 0) * quantity)})
               </button>
             </div>
           </div>
@@ -970,6 +1098,39 @@ export default function TablesideOrderView({
           </div>
         </section>
 
+        {/* ASSISTANCE COMPLETED MODAL */}
+        <section
+          className="modal"
+          id="modal-assist-completed"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="assist-completed-title"
+          hidden={activeModal !== 'assist-completed'}
+        >
+          <div className="modal-bar" />
+          <div className="modal-body modal-body--center">
+            <svg className="icon icon--huge">
+              <use href="#icon-check-circle" />
+            </svg>
+            <h2 className="modal-title" id="assist-completed-title">
+              Assistance Completed
+            </h2>
+            <p className="modal-text">
+              Your request for assistance has been completed! Thank you for being patient
+            </p>
+            <div className="modal-buttons">
+              <button
+                type="button"
+                className="button button--primary"
+                id="assist-completed-ok-button"
+                onClick={() => setActiveModal(null)}
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </section>
+
         {/* PAYMENT CONFIRMATION MODAL */}
         <section
           className="modal"
@@ -992,7 +1153,7 @@ export default function TablesideOrderView({
               <strong id="pay-confirm-method">
                 {paymentMethod === 'gcash' ? 'GCash' : 'Cash'}
               </strong>{' '}
-              as your payment method for <strong>₱{grandTotal}</strong>?
+              as your payment method for <strong>{formatPeso(billOutGrandTotal)}</strong>?
             </p>
             <div className="modal-buttons">
               <button
@@ -1012,7 +1173,7 @@ export default function TablesideOrderView({
                     ? await onRequestBillOut(paymentMethod)
                     : true;
                   if (ok !== false) {
-                    setActiveModal('thanks');
+                    setActiveModal(null);
                   } else {
                     setActiveModal(null);
                   }
@@ -1043,7 +1204,7 @@ export default function TablesideOrderView({
             </h2>
             <p className="modal-text">
               We&apos;ve sent your bill out request to the cashier for Table {tableNumber}. Total:{' '}
-              <strong id="bill-requested-total">₱{grandTotal}</strong> via{' '}
+              <strong id="bill-requested-total">{formatPeso(billOutGrandTotal)}</strong> via{' '}
               <strong id="bill-requested-method">
                 {paymentMethod === 'gcash' ? 'GCash' : 'Cash'}
               </strong>

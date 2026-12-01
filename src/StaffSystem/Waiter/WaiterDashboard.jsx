@@ -26,7 +26,8 @@ export default function WaiterDashboard({ user, onLogout }) {
 
       const { data: requests, error: requestError } = await supabase
         .from('tbl_AssistanceRequest')
-        .select('*');
+        .select('*')
+        .eq('status', 'Pending');
 
       console.log('REQUESTS:', requests);
       console.log('REQUEST ERROR:', requestError);
@@ -350,9 +351,13 @@ export default function WaiterDashboard({ user, onLogout }) {
                     <button
                       className="button button--primary"
                       onClick={async () => {
+                        const attendedByUserId = user?.id ?? user?.user_id ?? null;
                         const { error } = await supabase
                           .from('tbl_AssistanceRequest')
-                          .delete()
+                          .update({
+                            status: 'Completed',
+                            attended_by_staff_id: attendedByUserId,
+                          })
                           .eq('request_id', request.request_id);
 
                         if (error) {
@@ -360,6 +365,9 @@ export default function WaiterDashboard({ user, onLogout }) {
                           return;
                         }
 
+                        setAssistanceRequests((prev) =>
+                          prev.filter((r) => r.request_id !== request.request_id)
+                        );
                         loadWaiterData();
                       }}
                     >

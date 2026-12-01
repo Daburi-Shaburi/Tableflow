@@ -148,6 +148,18 @@
     display: none;
   }
 
+  .orders-row--bill {
+    grid-template-columns: 2fr 0.5fr 0.9fr;
+  }
+
+  .orders-row--bill > :nth-child(3) {
+    display: none;
+  }
+
+  .orders-row--bill > :nth-child(4) {
+    display: block;
+  }
+
   .bill-row {
     grid-template-columns: 1.8fr 0.5fr 1fr;
     padding: 8px 6px;

@@ -1,6 +1,7 @@
 'use client';
 
 import { use, useEffect, useState, useCallback, useRef } from 'react';
+import { supabase } from '../../../lib/supabase/client';
 import TablesideOrderView from '../../../TablesideOrder/TablesideOrderView';
 import TableSession from '../../../lib/tableside/models/TableSession';
 
@@ -27,9 +28,11 @@ export default function CustomerTablesidePage({ params }) {
   const [cart, setCart] = useState([]);
   const [orders, setOrders] = useState([]);
   const [toastText, setToastText] = useState('');
+  const [paymentCompletedOpen, setPaymentCompletedOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const activeSessionIdRef = useRef(null);
+  const wasBillingOutRef = useRef(false);
 
   const showToast = useCallback((msg) => {
     setToastText(msg);
@@ -46,6 +49,10 @@ export default function CustomerTablesidePage({ params }) {
 
       // AVAILABLE: table is on standby -> clear any old browser session/cart; no menu, no ordering
       if (!data.isOccupied || !data.sessionId) {
+        if (wasBillingOutRef.current) {
+          wasBillingOutRef.current = false;
+          setPaymentCompletedOpen(true);
+        }
         TableSession.syncWithServer(token, null);
         activeSessionIdRef.current = null;
         setSession(null);
@@ -55,6 +62,7 @@ export default function CustomerTablesidePage({ params }) {
       }
 
       // OCCUPIED: synchronize browser session with server's current sessionId
+      wasBillingOutRef.current = Boolean(data.table?.billing_out_ping);
       setOrders(data.orders || []);
 
       if (activeSessionIdRef.current !== data.sessionId) {
@@ -153,6 +161,47 @@ export default function CustomerTablesidePage({ params }) {
       clearInterval(tick);
     };
   }, [token, applyServerPayload, loadData]);
+
+  // Listen in real time for Cashier payment completion while waiting for bill-out
+  const waitingTableId = tableData?.isOccupied && tableData?.table?.billing_out_ping
+    ? tableData.table.id
+    : null;
+
+  useEffect(() => {
+    if (!waitingTableId) return;
+
+    const channel = supabase
+      .channel(`tableside-bill-status-${waitingTableId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'tbl_Table',
+          filter: `table_id=eq.${waitingTableId}`,
+        },
+        () => {
+          loadData();
+        }
+      )
+      .subscribe();
+
+    const fastPoll = setInterval(loadData, 2500);
+
+    return () => {
+      supabase.removeChannel(channel);
+      clearInterval(fastPoll);
+    };
+  }, [waitingTableId, loadData]);
+
+  // Auto-hide the payment completed popup after 10 seconds
+  useEffect(() => {
+    if (!paymentCompletedOpen) return;
+    const timer = setTimeout(() => {
+      setPaymentCompletedOpen(false);
+    }, 10000);
+    return () => clearTimeout(timer);
+  }, [paymentCompletedOpen]);
 
   // Cart operations (persisted per active sessionId in localStorage)
   const handleAddToCart = (menuItem, quantity) => {
@@ -388,6 +437,127 @@ export default function CustomerTablesidePage({ params }) {
           >
             Your table is not open yet. Please wait for staff.
           </h1>
+        </div>
+
+        {paymentCompletedOpen && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="payment-completed-title"
+            style={{
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(42, 26, 20, 0.55)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '24px',
+              zIndex: 9999,
+            }}
+          >
+            <div
+              style={{
+                maxWidth: '420px',
+                width: '100%',
+                backgroundColor: '#ffffff',
+                borderRadius: '16px',
+                padding: '32px 28px',
+                boxShadow: '0 12px 32px rgba(42, 26, 20, 0.25)',
+                border: '1px solid #ebd9c3',
+                borderTop: '6px solid #2e8b57',
+                textAlign: 'center',
+              }}
+            >
+              <h2
+                id="payment-completed-title"
+                style={{
+                  fontSize: '1.4rem',
+                  fontWeight: 800,
+                  color: '#2e8b57',
+                  margin: '0 0 10px',
+                }}
+              >
+                Payment Completed
+              </h2>
+              <p
+                style={{
+                  fontSize: '0.98rem',
+                  color: '#4a372f',
+                  lineHeight: 1.6,
+                  margin: 0,
+                }}
+              >
+                Your payment has been completed! Thank you for dining with us.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // 3b. Customer confirmed Bill Out: show waiting page until Cashier confirms payment
+  if (tableData.table.billing_out_ping) {
+    return (
+      <div
+        id="table-bill-sent-screen"
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#fdf4e4',
+          color: '#2a1a14',
+          fontFamily: 'Inter, sans-serif',
+          padding: '24px',
+          textAlign: 'center',
+        }}
+      >
+        <div
+          style={{
+            maxWidth: '480px',
+            width: '100%',
+            backgroundColor: '#ffffff',
+            borderRadius: '16px',
+            padding: '40px 32px',
+            boxShadow: '0 4px 20px rgba(90, 40, 20, 0.12)',
+            border: '1px solid #ebd9c3',
+          }}
+        >
+          <p
+            style={{
+              fontSize: '0.88rem',
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              letterSpacing: '0.08em',
+              color: '#9b4733',
+              margin: '0 0 10px',
+            }}
+          >
+            Table {tableData.table.table_number}
+          </p>
+          <h1
+            style={{
+              fontSize: '1.45rem',
+              fontWeight: 800,
+              color: '#6b2116',
+              lineHeight: 1.4,
+              margin: '0 0 12px',
+            }}
+          >
+            Your bill has been sent!
+          </h1>
+          <p
+            style={{
+              fontSize: '0.98rem',
+              color: '#8a7468',
+              lineHeight: 1.6,
+              margin: 0,
+            }}
+          >
+            Please wait patiently for staff to collect and confirm your payment.
+          </p>
         </div>
       </div>
     );
