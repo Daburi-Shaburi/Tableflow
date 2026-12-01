@@ -114,7 +114,11 @@ export default function CashierDashboard({ user, onLogout, staffId = null }) {
   async function handleConfirmPayment() {
     if (!selectedBill || isPaying) return;
     setIsPaying(true);
-    const transactionId = await completeBilling(selectedBill, { paymentMethod, staffId });
+    const resolvedStaffId = staffId ?? user?.id ?? user?.user_id ?? null;
+    const transactionId = await completeBilling(selectedBill, {
+      paymentMethod,
+      staffId: resolvedStaffId,
+    });
     setIsPaying(false);
     if (transactionId === null || transactionId === undefined) return;
 

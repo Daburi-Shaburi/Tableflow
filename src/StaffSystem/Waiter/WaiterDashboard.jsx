@@ -284,10 +284,12 @@ export default function WaiterDashboard({ user, onLogout }) {
                     <button
                       className="button button--primary"
                       onClick={async () => {
+                        const completedByUserId = user?.id ?? user?.user_id ?? null;
                         const { error } = await supabase
                           .from('tbl_Order')
                           .update({
                             status: 'Completed',
+                            staff_id: completedByUserId,
                           })
                           .eq('order_id', order.order_id);
 
