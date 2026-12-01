@@ -93,6 +93,7 @@ export default function StaffAccountsView({
   const [currentPage, setCurrentPage] = useState(1);
 
   const [regForm, setRegForm] = useState(INITIAL_REG_FORM);
+  const [regFieldErrors, setRegFieldErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [regError, setRegError] = useState('');
   const [regSuccess, setRegSuccess] = useState('');
@@ -182,6 +183,12 @@ export default function StaffAccountsView({
   function handleRegFieldChange(field, value) {
     setRegError('');
     setRegSuccess('');
+    setRegFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
     setRegForm((prev) => {
       const updated = { ...prev, [field]: value };
       if (field === 'birthday') {
@@ -193,9 +200,53 @@ export default function StaffAccountsView({
 
   function handleCancelRegister() {
     setRegError('');
+    setRegFieldErrors({});
     setShowPassword(false);
     setRegForm(INITIAL_REG_FORM);
     setView('staff');
+  }
+
+  function validateRegisterForm(form) {
+    const errors = {};
+    const firstName = form.firstName.trim();
+    const lastName = form.lastName.trim();
+    const birthday = form.birthday.trim();
+    const email = form.email.trim();
+    const mobile = form.mobile.trim();
+    const role = form.role.trim();
+    const username = form.username.trim();
+    const password = form.password;
+
+    if (!firstName) errors.firstName = 'First name is required.';
+    if (!lastName) errors.lastName = 'Last name is required.';
+
+    if (!birthday) {
+      errors.birthday = 'Birthday is required.';
+    } else {
+      const computedAge = Number(calculateAge(birthday));
+      if (!Number.isFinite(computedAge) || computedAge < 18) {
+        errors.birthday = 'Must be at least 18 years old.';
+      }
+    }
+
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      errors.email = 'Enter a valid email address.';
+    }
+
+    if (mobile && !/^09\d{9}$/.test(mobile)) {
+      errors.mobile = 'Enter an 11-digit mobile number starting with 09.';
+    }
+
+    if (!role) errors.role = 'Please select a role.';
+    if (!username) errors.username = 'Username is required.';
+
+    if (!password) {
+      errors.password = 'Password is required.';
+    } else if (password.length < 8) {
+      errors.password = 'Password must be at least 8 characters.';
+    }
+
+    return errors;
   }
 
   async function handleRegisterSubmit(e) {
@@ -203,30 +254,24 @@ export default function StaffAccountsView({
     setRegError('');
     setRegSuccess('');
 
+    const fieldErrors = validateRegisterForm(regForm);
+    setRegFieldErrors(fieldErrors);
+
+    if (Object.keys(fieldErrors).length > 0) {
+      setRegError('Please fix the highlighted fields below.');
+      requestAnimationFrame(() => {
+        document
+          .querySelector('#register-form .field--invalid input, #register-form .field--invalid select')
+          ?.focus();
+      });
+      return;
+    }
+
     const firstName = regForm.firstName.trim();
     const lastName = regForm.lastName.trim();
-    const birthday = regForm.birthday.trim();
     const role = regForm.role.trim();
     const username = regForm.username.trim();
     const password = regForm.password;
-
-    if (!firstName || !lastName || !birthday || !role || !username || !password) {
-      setRegError(
-        'Please complete First Name, Last Name, Birthday, Role, Username, and Password.'
-      );
-      return;
-    }
-
-    const computedAge = Number(calculateAge(birthday));
-    if (!Number.isFinite(computedAge) || computedAge < 18) {
-      setRegError('Staff member must be at least 18 years old to register.');
-      return;
-    }
-
-    if (password.length < 8) {
-      setRegError('Password must be at least 8 characters long.');
-      return;
-    }
 
     setSubmittingReg(true);
     try {
@@ -256,6 +301,12 @@ export default function StaffAccountsView({
       }
 
       if (!res.ok) {
+        if (res.status === 409) {
+          setRegFieldErrors((prev) => ({
+            ...prev,
+            username: data.message || 'That username is already taken.',
+          }));
+        }
         setRegError(
           data.message || `Unable to register employee account (HTTP ${res.status}).`
         );
@@ -263,6 +314,7 @@ export default function StaffAccountsView({
       }
 
       setRegForm(INITIAL_REG_FORM);
+      setRegFieldErrors({});
       setShowPassword(false);
       setRegSuccess(data.message || 'Staff account created successfully.');
       await fetchAccountsList({ showSpinner: false });
@@ -614,7 +666,12 @@ export default function StaffAccountsView({
                 Personal Information
               </h3>
               <div className="form-grid">
-                <div className="field field--third" data-field="firstName">
+                <div
+                  className={`field field--third${
+                    regFieldErrors.firstName ? ' field--invalid' : ''
+                  }`}
+                  data-field="firstName"
+                >
                   <label htmlFor="reg-first">First Name</label>
                   <div className="input-wrap">
                     <svg className="icon input-icon">
@@ -632,7 +689,7 @@ export default function StaffAccountsView({
                       }
                     />
                   </div>
-                  <p className="field-error" />
+                  <p className="field-error">{regFieldErrors.firstName || ''}</p>
                 </div>
 
                 <div className="field field--third" data-field="middleName">
@@ -658,7 +715,12 @@ export default function StaffAccountsView({
                   <p className="field-error" />
                 </div>
 
-                <div className="field field--third" data-field="lastName">
+                <div
+                  className={`field field--third${
+                    regFieldErrors.lastName ? ' field--invalid' : ''
+                  }`}
+                  data-field="lastName"
+                >
                   <label htmlFor="reg-last">Last Name</label>
                   <div className="input-wrap">
                     <svg className="icon input-icon">
@@ -676,10 +738,18 @@ export default function StaffAccountsView({
                       }
                     />
                   </div>
-                  <p className="field-error" />
+                  <p className="field-error">{regFieldErrors.lastName || ''}</p>
                 </div>
 
-                <div className="field field--third" data-field="birthday">
+                <div
+                  className={`field field--third${
+                    regFieldErrors.birthday ||
+                    (regForm.birthday && Number(regForm.age) < 18)
+                      ? ' field--invalid'
+                      : ''
+                  }`}
+                  data-field="birthday"
+                >
                   <label htmlFor="reg-birthday">Birthday</label>
                   <div className="input-wrap">
                     <svg className="icon input-icon">
@@ -697,9 +767,10 @@ export default function StaffAccountsView({
                     />
                   </div>
                   <p className="field-error">
-                    {regForm.birthday && Number(regForm.age) < 18
-                      ? 'Must be at least 18 years old.'
-                      : ''}
+                    {regFieldErrors.birthday ||
+                      (regForm.birthday && Number(regForm.age) < 18
+                        ? 'Must be at least 18 years old.'
+                        : '')}
                   </p>
                 </div>
 
@@ -753,7 +824,12 @@ export default function StaffAccountsView({
                 Contact Details
               </h3>
               <div className="form-grid">
-                <div className="field field--half" data-field="email">
+                <div
+                  className={`field field--half${
+                    regFieldErrors.email ? ' field--invalid' : ''
+                  }`}
+                  data-field="email"
+                >
                   <label htmlFor="reg-email">Email Address</label>
                   <div className="input-wrap">
                     <svg className="icon input-icon">
@@ -771,10 +847,15 @@ export default function StaffAccountsView({
                       }
                     />
                   </div>
-                  <p className="field-error" />
+                  <p className="field-error">{regFieldErrors.email || ''}</p>
                 </div>
 
-                <div className="field field--half" data-field="mobile">
+                <div
+                  className={`field field--half${
+                    regFieldErrors.mobile ? ' field--invalid' : ''
+                  }`}
+                  data-field="mobile"
+                >
                   <label htmlFor="reg-mobile">Mobile Phone</label>
                   <div className="input-wrap">
                     <svg className="icon input-icon">
@@ -793,7 +874,7 @@ export default function StaffAccountsView({
                       }
                     />
                   </div>
-                  <p className="field-error" />
+                  <p className="field-error">{regFieldErrors.mobile || ''}</p>
                 </div>
               </div>
             </section>
@@ -806,7 +887,12 @@ export default function StaffAccountsView({
                 Account Access &amp; Security
               </h3>
               <div className="form-grid">
-                <div className="field field--third" data-field="role">
+                <div
+                  className={`field field--third${
+                    regFieldErrors.role ? ' field--invalid' : ''
+                  }`}
+                  data-field="role"
+                >
                   <label htmlFor="reg-role">Role</label>
                   <div className="input-wrap">
                     <svg className="icon input-icon">
@@ -829,10 +915,15 @@ export default function StaffAccountsView({
                       <option value="Inventory Staff">Inventory Staff</option>
                     </select>
                   </div>
-                  <p className="field-error" />
+                  <p className="field-error">{regFieldErrors.role || ''}</p>
                 </div>
 
-                <div className="field field--third" data-field="username">
+                <div
+                  className={`field field--third${
+                    regFieldErrors.username ? ' field--invalid' : ''
+                  }`}
+                  data-field="username"
+                >
                   <label htmlFor="reg-username">Username</label>
                   <div className="input-wrap">
                     <svg className="icon input-icon">
@@ -851,10 +942,18 @@ export default function StaffAccountsView({
                       }
                     />
                   </div>
-                  <p className="field-error" />
+                  <p className="field-error">{regFieldErrors.username || ''}</p>
                 </div>
 
-                <div className="field field--third" data-field="password">
+                <div
+                  className={`field field--third${
+                    regFieldErrors.password ||
+                    (regForm.password && regForm.password.length < 8)
+                      ? ' field--invalid'
+                      : ''
+                  }`}
+                  data-field="password"
+                >
                   <label htmlFor="reg-password">Password</label>
                   <div className="input-wrap password-wrap">
                     <svg className="icon input-icon">
@@ -889,9 +988,10 @@ export default function StaffAccountsView({
                     </button>
                   </div>
                   <p className="field-error">
-                    {regForm.password && regForm.password.length < 8
-                      ? 'Password must be at least 8 characters.'
-                      : ''}
+                    {regFieldErrors.password ||
+                      (regForm.password && regForm.password.length < 8
+                        ? 'Password must be at least 8 characters.'
+                        : '')}
                   </p>
                 </div>
               </div>
