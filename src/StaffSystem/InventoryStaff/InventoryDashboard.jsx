@@ -3,14 +3,17 @@ import '../../style/frontdesk.css';
 import '../../style/inventory.css';
 import '../../style/inventory-responsive.css';
 import { useStaffHeader } from '../Shared/useStaffHeader';
+import { getManilaTodayStr, parseUtcTimestamp } from '../../lib/manilaDate';
 
 // ---- Config -------------------------------------------------------------
 const LOW_STOCK_RATIO = 0.25; // low stock = 25% or less of the full stock level
 const HISTORY_LIMIT = 200;
+const INV_PER_PAGE = 10;
+const HISTORY_PER_PAGE = 10;
 const UNIT_OPTIONS = ['pcs', 'kg', 'g', 'L', 'mL', 'pack', 'packs', 'bottle', 'bottles', 'cup', 'serving'];
 
 const REASON_OPTIONS = {
-  in: ['New delivery', 'Returned to stock', 'Other'],
+  in: ['Returned to stock', 'Other'],
   out: ['Used in kitchen', 'Spoiled / expired', 'Damaged / wasted', 'Other'],
   set: ['Stock count correction', 'Other'],
 };
@@ -39,16 +42,26 @@ function formatNum(value) {
 
 function formatDateShort(dateStr) {
   if (!dateStr) return '';
-  const d = new Date(dateStr.length === 10 ? `${dateStr}T00:00:00` : dateStr);
-  if (Number.isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const d = parseUtcTimestamp(dateStr);
+  if (!d) return dateStr;
+  return d.toLocaleDateString('en-US', {
+    timeZone: 'Asia/Manila',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }
 
 function formatTimeShort(dateStr) {
   if (!dateStr) return '';
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+  const d = parseUtcTimestamp(dateStr);
+  if (!d) return '';
+  return d.toLocaleTimeString('en-US', {
+    timeZone: 'Asia/Manila',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
 }
 
 function getExpiryBadge(expiration, todayStr) {
@@ -80,7 +93,7 @@ function sanitizeDecimalInput(raw) {
 
 export default function InventoryDashboard({ user, onLogout }) {
   const { currentTime, firstName } = useStaffHeader(user, 'Inventory');
-  const [todayStr] = useState(() => new Date().toISOString().slice(0, 10));
+  const [todayStr] = useState(() => getManilaTodayStr());
   const [activeView, setActiveView] = useState('inventory'); // 'inventory' | 'add' | 'history'
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
@@ -90,10 +103,12 @@ export default function InventoryDashboard({ user, onLogout }) {
   const [menuItems, setMenuItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Inventory Levels filters
+  // Inventory Levels filters & pagination
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'in' | 'low' | 'out' | 'restock'
+  const [invPage, setInvPage] = useState(1);
+  const [historyPage, setHistoryPage] = useState(1);
 
   // Add Item form
   const [form, setForm] = useState(EMPTY_FORM);
@@ -114,14 +129,12 @@ export default function InventoryDashboard({ user, onLogout }) {
   const [toasts, setToasts] = useState([]);
   const toastId = useRef(0);
 
-  const userId = user?.id ?? user?.user_id;
   const authToken = user?.authToken;
   const staffHeaders = useMemo(() => {
     const headers = { 'Content-Type': 'application/json' };
     if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
-    if (userId) headers['x-staff-user-id'] = String(userId);
     return headers;
-  }, [userId, authToken]);
+  }, [authToken]);
 
   const showToast = useCallback((message, type = 'success') => {
     const id = ++toastId.current;
@@ -278,6 +291,14 @@ export default function InventoryDashboard({ user, onLogout }) {
     });
   }, [inventory, searchQuery, categoryFilter, statusFilter, getItemCategory]);
 
+  const totalInvPages = Math.max(1, Math.ceil(filteredInventory.length / INV_PER_PAGE));
+  const safeInvPage = Math.min(invPage, totalInvPages);
+  const invStartIndex = (safeInvPage - 1) * INV_PER_PAGE;
+  const paginatedInventory = useMemo(
+    () => filteredInventory.slice(invStartIndex, invStartIndex + INV_PER_PAGE),
+    [filteredInventory, invStartIndex]
+  );
+
   // Stock History rows with running stock level after each transaction
   const historyRows = useMemo(() => {
     const inventoryById = new Map(inventory.map((i) => [i.inventory_id, i]));
@@ -301,6 +322,14 @@ export default function InventoryDashboard({ user, onLogout }) {
       };
     });
   }, [history, inventory]);
+
+  const totalHistoryPages = Math.max(1, Math.ceil(historyRows.length / HISTORY_PER_PAGE));
+  const safeHistoryPage = Math.min(historyPage, totalHistoryPages);
+  const historyStartIndex = (safeHistoryPage - 1) * HISTORY_PER_PAGE;
+  const paginatedHistory = useMemo(
+    () => historyRows.slice(historyStartIndex, historyStartIndex + HISTORY_PER_PAGE),
+    [historyRows, historyStartIndex]
+  );
 
   // ---- Update Stock Modal Calculations ------------------------------------
   const openUpdateModal = (item) => {
@@ -692,11 +721,15 @@ export default function InventoryDashboard({ user, onLogout }) {
               tabIndex={0}
               aria-pressed={statusFilter === 'all'}
               aria-label="Show all items"
-              onClick={() => setStatusFilter('all')}
+              onClick={() => {
+                setStatusFilter('all');
+                setInvPage(1);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   setStatusFilter('all');
+                  setInvPage(1);
                 }
               }}
             >
@@ -714,11 +747,15 @@ export default function InventoryDashboard({ user, onLogout }) {
               tabIndex={0}
               aria-pressed={statusFilter === 'in'}
               aria-label="Show items in stock"
-              onClick={() => setStatusFilter('in')}
+              onClick={() => {
+                setStatusFilter('in');
+                setInvPage(1);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   setStatusFilter('in');
+                  setInvPage(1);
                 }
               }}
             >
@@ -736,11 +773,15 @@ export default function InventoryDashboard({ user, onLogout }) {
               tabIndex={0}
               aria-pressed={statusFilter === 'low'}
               aria-label="Show low stock items"
-              onClick={() => setStatusFilter('low')}
+              onClick={() => {
+                setStatusFilter('low');
+                setInvPage(1);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   setStatusFilter('low');
+                  setInvPage(1);
                 }
               }}
             >
@@ -758,11 +799,15 @@ export default function InventoryDashboard({ user, onLogout }) {
               tabIndex={0}
               aria-pressed={statusFilter === 'out'}
               aria-label="Show out of stock items"
-              onClick={() => setStatusFilter('out')}
+              onClick={() => {
+                setStatusFilter('out');
+                setInvPage(1);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   setStatusFilter('out');
+                  setInvPage(1);
                 }
               }}
             >
@@ -786,7 +831,10 @@ export default function InventoryDashboard({ user, onLogout }) {
                   autoComplete="off"
                   aria-label="Search inventory"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setInvPage(1);
+                  }}
                 />
               </div>
               <select
@@ -794,7 +842,10 @@ export default function InventoryDashboard({ user, onLogout }) {
                 id="inv-category"
                 aria-label="Filter by category"
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setInvPage(1);
+                }}
               >
                 <option value="all">All Categories</option>
                 {categoryOptions.map((cat) => (
@@ -806,7 +857,10 @@ export default function InventoryDashboard({ user, onLogout }) {
                 id="inv-status"
                 aria-label="Filter by status"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setInvPage(1);
+                }}
               >
                 <option value="all">All Status</option>
                 <option value="in">In Stock</option>
@@ -845,7 +899,7 @@ export default function InventoryDashboard({ user, onLogout }) {
                       </td>
                     </tr>
                   ) : (
-                    filteredInventory.map((item) => {
+                    paginatedInventory.map((item) => {
                       const category = getItemCategory(item);
                       const qty = Number(item.quantity) || 0;
                       const threshold = Number(item.low_stock_threshold) || 0;
@@ -951,15 +1005,49 @@ export default function InventoryDashboard({ user, onLogout }) {
               </table>
             </div>
             <div className="table-foot">
-              <span className="pill" id="inv-count-pill">
-                {filteredInventory.length === inventory.length
-                  ? `${inventory.length} ${inventory.length === 1 ? 'item' : 'items'}`
-                  : `${filteredInventory.length} of ${inventory.length} items`}
-              </span>
-              <span className="table-note">
-                <svg className="icon"><use href="#icon-info" /></svg>
-                Low stock means 25% or less of the full stock level is left.
-              </span>
+              <div className="table-foot-left">
+                <span className="pill" id="inv-count-pill">
+                  {filteredInventory.length === 0
+                    ? '0 items'
+                    : `Showing ${invStartIndex + 1}–${Math.min(invStartIndex + INV_PER_PAGE, filteredInventory.length)} of ${filteredInventory.length} ${filteredInventory.length === 1 ? 'item' : 'items'}`}
+                </span>
+                <span className="table-note">
+                  <svg className="icon"><use href="#icon-info" /></svg>
+                  Low stock means 25% or less of the full stock level is left.
+                </span>
+              </div>
+
+              {totalInvPages > 1 && (
+                <nav className="pagination" aria-label="Inventory pages">
+                  <button
+                    type="button"
+                    className="page-btn"
+                    disabled={safeInvPage <= 1}
+                    onClick={() => setInvPage((p) => Math.max(1, p - 1))}
+                  >
+                    Prev
+                  </button>
+                  {Array.from({ length: totalInvPages }, (_, i) => i + 1).map((page) => (
+                    <button
+                      key={page}
+                      type="button"
+                      className={`page-btn ${page === safeInvPage ? 'is-active' : ''}`}
+                      aria-current={page === safeInvPage ? 'page' : undefined}
+                      onClick={() => setInvPage(page)}
+                    >
+                      {page}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="page-btn"
+                    disabled={safeInvPage >= totalInvPages}
+                    onClick={() => setInvPage((p) => Math.min(totalInvPages, p + 1))}
+                  >
+                    Next
+                  </button>
+                </nav>
+              )}
             </div>
           </section>
         </div>
@@ -1136,7 +1224,7 @@ export default function InventoryDashboard({ user, onLogout }) {
                       </td>
                     </tr>
                   ) : (
-                    historyRows.map((record) => {
+                    paginatedHistory.map((record) => {
                       const delta = Number(record.quantity_change);
                       return (
                         <tr key={record.inv_transaction_id}>
@@ -1165,7 +1253,9 @@ export default function InventoryDashboard({ user, onLogout }) {
                               ? `${formatNum(record.newStock)} ${record.unit}`.trim()
                               : '-'}
                           </td>
-                          <td data-label="Reason">{record.adjustment_type}</td>
+                          <td data-label="Reason">
+                            {record.reason || record.adjustment_type}
+                          </td>
                         </tr>
                       );
                     })
@@ -1174,11 +1264,49 @@ export default function InventoryDashboard({ user, onLogout }) {
               </table>
             </div>
             <div className="table-foot">
-              <span className="pill" id="history-count-pill">{history.length} records</span>
-              <span className="table-note">
-                <svg className="icon"><use href="#icon-info" /></svg>
-                Showing the latest {HISTORY_LIMIT} changes.
-              </span>
+              <div className="table-foot-left">
+                <span className="pill" id="history-count-pill">
+                  {historyRows.length === 0
+                    ? '0 records'
+                    : `Showing ${historyStartIndex + 1}–${Math.min(historyStartIndex + HISTORY_PER_PAGE, historyRows.length)} of ${historyRows.length} records`}
+                </span>
+                <span className="table-note">
+                  <svg className="icon"><use href="#icon-info" /></svg>
+                  Showing the latest {HISTORY_LIMIT} changes.
+                </span>
+              </div>
+
+              {totalHistoryPages > 1 && (
+                <nav className="pagination" aria-label="Stock history pages">
+                  <button
+                    type="button"
+                    className="page-btn"
+                    disabled={safeHistoryPage <= 1}
+                    onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                  >
+                    Prev
+                  </button>
+                  {Array.from({ length: totalHistoryPages }, (_, i) => i + 1).map((page) => (
+                    <button
+                      key={page}
+                      type="button"
+                      className={`page-btn ${page === safeHistoryPage ? 'is-active' : ''}`}
+                      aria-current={page === safeHistoryPage ? 'page' : undefined}
+                      onClick={() => setHistoryPage(page)}
+                    >
+                      {page}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="page-btn"
+                    disabled={safeHistoryPage >= totalHistoryPages}
+                    onClick={() => setHistoryPage((p) => Math.min(totalHistoryPages, p + 1))}
+                  >
+                    Next
+                  </button>
+                </nav>
+              )}
             </div>
           </section>
         </div>

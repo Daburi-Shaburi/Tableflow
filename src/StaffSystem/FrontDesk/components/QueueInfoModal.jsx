@@ -1,13 +1,22 @@
+import { useEffect, useState } from 'react';
 import Icon from '../components/Icon';
 import ModalShell from './ModalShell';
+import { formatManilaTime, parseUtcTimestamp } from '../../../lib/manilaDate';
 
 export default function QueueInfoModal({ hidden, queue, position, onClose, onRemove, onAssign }) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (hidden) return;
+    const tick = setInterval(() => setNow(Date.now()), 10000);
+    return () => clearInterval(tick);
+  }, [hidden]);
+
   const pax = queue?.pax;
-  const joined = queue?.created_at
-    ? new Date(queue.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : '-';
-  const waitingMin = queue?.created_at
-    ? Math.max(0, Math.floor((Date.now() - new Date(queue.created_at).getTime()) / 60000))
+  const createdDate = parseUtcTimestamp(queue?.created_at);
+  const joined = createdDate ? formatManilaTime(createdDate) : '-';
+  const waitingMin = createdDate
+    ? Math.max(0, Math.floor((now - createdDate.getTime()) / 60000))
     : null;
 
   const rows = [

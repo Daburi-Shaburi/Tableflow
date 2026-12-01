@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server';
 import { createServerSupabase } from '../../../../lib/supabase/server';
 import { createTableManagementContext, STAFF_ROLES } from '../../../../lib/tableside';
 
+const LOW_STOCK_RATIO = 0.25;
+const MAX_CAS_RETRIES = 3;
+
 function computeStatus(qty, threshold) {
   const q = Number(qty);
   if (q <= 0) return 'Out of Stock';
@@ -20,6 +23,7 @@ function canManageInventory(actor) {
 
 /**
  * PATCH /api/inventory/[id] - Adjusts stock via 'in' (Stock in), 'out' (Stock out), or 'set' (Set count).
+ * Uses compare-and-swap (CAS) retry so manual adjustments never overwrite concurrent order deductions.
  */
 export async function PATCH(request, { params }) {
   try {
@@ -72,64 +76,106 @@ export async function PATCH(request, { params }) {
     }
 
     const supabase = createServerSupabase();
-    const { data: existing, error: fetchError } = await supabase
-      .from('tbl_Inventory')
-      .select('*')
-      .eq('inventory_id', inventoryId)
-      .maybeSingle();
+    let updated = null;
+    let quantityChange = 0;
 
-    if (fetchError || !existing) {
-      return NextResponse.json({ message: 'Inventory item not found.' }, { status: 404 });
-    }
+    for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt++) {
+      const { data: existing, error: fetchError } = await supabase
+        .from('tbl_Inventory')
+        .select('*')
+        .eq('inventory_id', inventoryId)
+        .maybeSingle();
 
-    const currentQty = Number(existing.quantity) || 0;
-    let newQty = currentQty;
+      if (fetchError || !existing) {
+        return NextResponse.json({ message: 'Inventory item not found.' }, { status: 404 });
+      }
 
-    if (mode === 'in') {
-      newQty = Number((currentQty + amount).toFixed(4));
-    } else if (mode === 'out') {
-      newQty = Number((currentQty - amount).toFixed(4));
-      if (newQty < 0) {
+      const currentQty = Number(existing.quantity) || 0;
+      let newQty = currentQty;
+
+      if (mode === 'in') {
+        newQty = Number((currentQty + amount).toFixed(4));
+      } else if (mode === 'out') {
+        newQty = Number((currentQty - amount).toFixed(4));
+        if (newQty < 0) {
+          return NextResponse.json(
+            {
+              message: `Cannot remove more than current stock (${currentQty} ${existing.unit || ''}).`.trim(),
+            },
+            { status: 400 }
+          );
+        }
+      } else if (mode === 'set') {
+        newQty = Number(amount.toFixed(4));
+      }
+
+      quantityChange = Number((newQty - currentQty).toFixed(4));
+
+      // Keep low_stock_threshold (25% of full stock) updated when restocking above previous full level
+      const existingThreshold = Number(existing.low_stock_threshold) || 0;
+      const existingFullStock =
+        existingThreshold > 0 ? existingThreshold / LOW_STOCK_RATIO : 0;
+      const nextThreshold =
+        newQty > existingFullStock
+          ? Number((newQty * LOW_STOCK_RATIO).toFixed(2))
+          : existingThreshold;
+
+      const status = computeStatus(newQty, nextThreshold);
+
+      const { data: rows, error: updateError } = await supabase
+        .from('tbl_Inventory')
+        .update({
+          quantity: newQty,
+          low_stock_threshold: nextThreshold,
+          status,
+          last_updated_at: new Date().toISOString(),
+        })
+        .eq('inventory_id', inventoryId)
+        .eq('quantity', existing.quantity)
+        .select();
+
+      if (updateError) {
         return NextResponse.json(
-          { message: `Cannot remove more than current stock (${currentQty} ${existing.unit || ''}).`.trim() },
-          { status: 400 }
+          { message: updateError.message || 'Failed to update stock.' },
+          { status: 500 }
         );
       }
-    } else if (mode === 'set') {
-      newQty = Number(amount.toFixed(4));
+
+      if (rows && rows.length > 0) {
+        updated = rows[0];
+        break;
+      }
     }
 
-    const quantityChange = Number((newQty - currentQty).toFixed(4));
-    const status = computeStatus(newQty, existing.low_stock_threshold);
-
-    const { data: updated, error: updateError } = await supabase
-      .from('tbl_Inventory')
-      .update({
-        quantity: newQty,
-        status,
-        last_updated_at: new Date().toISOString(),
-      })
-      .eq('inventory_id', inventoryId)
-      .select()
-      .single();
-
-    if (updateError || !updated) {
+    if (!updated) {
       return NextResponse.json(
-        { message: updateError?.message || 'Failed to update stock.' },
-        { status: 500 }
+        { message: 'Stock changed concurrently. Please try again.' },
+        { status: 409 }
       );
     }
 
-    const baseReason = reason === 'Other' && note ? note : note ? `${reason} — ${note}` : reason;
-    const fallbackType =
+    // Do not insert a misleading 0-change history record when Set count leaves quantity unchanged
+    if (quantityChange === 0) {
+      return NextResponse.json({
+        item: updated,
+        transaction: null,
+        warning: null,
+      });
+    }
+
+    const detailedReason =
+      reason === 'Other' && note ? note : note ? `${reason} — ${note}` : reason;
+    const canonicalType =
       mode === 'in' ? 'Restock' : mode === 'out' ? 'Deduct' : quantityChange >= 0 ? 'Restock' : 'Deduct';
 
+    // Try saving with dedicated reason column first (if migration applied), then fallback gracefully
     let txResult = await supabase
       .from('tbl_InventoryTransaction')
       .insert({
         inventory_id: inventoryId,
         staff_id: actor.staffId || null,
-        adjustment_type: baseReason,
+        adjustment_type: canonicalType,
+        reason: detailedReason,
         quantity_change: quantityChange,
       })
       .select()
@@ -141,7 +187,20 @@ export async function PATCH(request, { params }) {
         .insert({
           inventory_id: inventoryId,
           staff_id: actor.staffId || null,
-          adjustment_type: fallbackType,
+          adjustment_type: detailedReason,
+          quantity_change: quantityChange,
+        })
+        .select()
+        .single();
+    }
+
+    if (txResult.error) {
+      txResult = await supabase
+        .from('tbl_InventoryTransaction')
+        .insert({
+          inventory_id: inventoryId,
+          staff_id: actor.staffId || null,
+          adjustment_type: canonicalType,
           quantity_change: quantityChange,
         })
         .select()
@@ -163,7 +222,8 @@ export async function PATCH(request, { params }) {
 }
 
 /**
- * DELETE /api/inventory/[id] - Unlinks any tbl_MenuItem (marking it unavailable) and deletes the inventory item.
+ * DELETE /api/inventory/[id] - Unlinks any tbl_MenuItem (marking it unavailable) and soft-deletes
+ * tbl_Inventory when supported so Stock History is preserved.
  */
 export async function DELETE(request, { params }) {
   try {
@@ -207,18 +267,45 @@ export async function DELETE(request, { params }) {
       );
     }
 
-    // 2. Delete the inventory record (if FK blocks due to transactions, clean up transactions first)
-    let delRes = await supabase.from('tbl_Inventory').delete().eq('inventory_id', inventoryId);
-    if (delRes.error && (delRes.error.code === '23503' || String(delRes.error.message || '').includes('foreign key'))) {
-      await supabase.from('tbl_InventoryTransaction').delete().eq('inventory_id', inventoryId);
-      delRes = await supabase.from('tbl_Inventory').delete().eq('inventory_id', inventoryId);
-    }
+    // 2. Prefer soft-delete so tbl_InventoryTransaction audit history is preserved
+    const softRes = await supabase
+      .from('tbl_Inventory')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('inventory_id', inventoryId);
 
-    if (delRes.error) {
-      return NextResponse.json(
-        { message: delRes.error.message || 'Failed to delete inventory item.' },
-        { status: 500 }
-      );
+    if (softRes.error) {
+      // Fallback to hard delete only if deleted_at column has not been migrated yet
+      const isMissingColumn =
+        softRes.error.code === '42703' ||
+        String(softRes.error.message || '').includes('deleted_at');
+
+      if (!isMissingColumn) {
+        return NextResponse.json(
+          { message: softRes.error.message || 'Failed to remove inventory item.' },
+          { status: 500 }
+        );
+      }
+
+      let delRes = await supabase.from('tbl_Inventory').delete().eq('inventory_id', inventoryId);
+      if (
+        delRes.error &&
+        (delRes.error.code === '23503' || String(delRes.error.message || '').includes('foreign key'))
+      ) {
+        return NextResponse.json(
+          {
+            message:
+              'Cannot delete this item while stock history exists. Run the latest Supabase migration to enable soft-delete.',
+          },
+          { status: 409 }
+        );
+      }
+
+      if (delRes.error) {
+        return NextResponse.json(
+          { message: delRes.error.message || 'Failed to delete inventory item.' },
+          { status: 500 }
+        );
+      }
     }
 
     return NextResponse.json({

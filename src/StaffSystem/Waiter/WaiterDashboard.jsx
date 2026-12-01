@@ -14,6 +14,20 @@ export default function WaiterDashboard({ user, onLogout }) {
 
   const loadWaiterData = useCallback(async () => {
     try {
+      const [{ data: orders, error: orderError }, { data: requests, error: requestError }] =
+        await Promise.all([
+          supabase
+            .from('tbl_Order')
+            .select('*, tbl_Table ( table_number )')
+            .in('order_type', ['Initial', 'Add-on'])
+            .eq('status', 'Pending')
+            .order('created_on', { ascending: true }),
+          supabase
+            .from('tbl_AssistanceRequest')
+            .select('*, tbl_Table ( table_number )')
+            .eq('status', 'Pending')
+            .order('created_at', { ascending: true }),
+        ]);
       const { data: orders, error: orderError } = await supabase
         .from('tbl_Order')
         .select('*')
@@ -29,9 +43,8 @@ export default function WaiterDashboard({ user, onLogout }) {
         .select('*')
         .eq('status', 'Pending');
 
-      console.log('REQUESTS:', requests);
-      console.log('REQUEST ERROR:', requestError);
-      console.log('ADDON ORDERS:', orders);
+      if (orderError) console.error('Waiter orders load error:', orderError);
+      if (requestError) console.error('Waiter assistance load error:', requestError);
 
       setAddonOrders(orders || []);
       setAssistanceRequests(requests || []);
@@ -39,56 +52,63 @@ export default function WaiterDashboard({ user, onLogout }) {
       console.error(err);
     }
   }, []);
+
   useEffect(() => {
-  loadWaiterData();
-
-  const orderChannel = supabase
-    .channel('waiter-orders')
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'tbl_Order',
-      },
-      (payload) => {
-        console.log('ORDER EVENT:', payload);
-        loadWaiterData();
+    let ignore = false;
+    async function init() {
+      try {
+        const [{ data: orders }, { data: requests }] = await Promise.all([
+          supabase
+            .from('tbl_Order')
+            .select('*, tbl_Table ( table_number )')
+            .in('order_type', ['Initial', 'Add-on'])
+            .eq('status', 'Pending')
+            .order('created_on', { ascending: true }),
+          supabase
+            .from('tbl_AssistanceRequest')
+            .select('*, tbl_Table ( table_number )')
+            .eq('status', 'Pending')
+            .order('created_at', { ascending: true }),
+        ]);
+        if (!ignore) {
+          setAddonOrders(orders || []);
+          setAssistanceRequests(requests || []);
+        }
+      } catch (err) {
+        if (!ignore) console.error(err);
       }
-    )
-    .subscribe((status) => {
-      console.log('ORDER CHANNEL STATUS:', status);
-    });
+    }
+    init();
 
-  const assistanceChannel = supabase
-    .channel('waiter-assistance')
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'tbl_AssistanceRequest',
-      },
-      (payload) => {
-        console.log('ASSISTANCE EVENT:', payload);
-        loadWaiterData();
-      }
-    )
-    .subscribe((status) => {
-      console.log('ASSISTANCE CHANNEL STATUS:', status);
-    });
+    const orderChannel = supabase
+      .channel('waiter-orders')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_Order' }, () => {
+        if (!ignore) loadWaiterData();
+      })
+      .subscribe();
 
-  // Refresh every 3 seconds even if realtime fails
-  const poll = setInterval(() => {
-    loadWaiterData();
-  }, 3000);
+    const assistanceChannel = supabase
+      .channel('waiter-assistance')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tbl_AssistanceRequest' },
+        () => {
+          if (!ignore) loadWaiterData();
+        }
+      )
+      .subscribe();
 
-  return () => {
-    supabase.removeChannel(orderChannel);
-    supabase.removeChannel(assistanceChannel);
-    clearInterval(poll);
-  };
-}, [loadWaiterData]);
+    const poll = setInterval(() => {
+      if (!ignore) loadWaiterData();
+    }, 3000);
+
+    return () => {
+      ignore = true;
+      supabase.removeChannel(orderChannel);
+      supabase.removeChannel(assistanceChannel);
+      clearInterval(poll);
+    };
+  }, [loadWaiterData]);
 
   return (
     <div className="fd-page">
@@ -267,7 +287,7 @@ export default function WaiterDashboard({ user, onLogout }) {
                       background: '#fff',
                     }}
                   >
-                    <h4>Table {order.table_id}</h4>
+                    <h4>Table {order.tbl_Table?.table_number ?? order.table_id}</h4>
 
                     <p>
                       <strong>Order ID:</strong> {order.order_id}
@@ -340,7 +360,7 @@ export default function WaiterDashboard({ user, onLogout }) {
                       background: '#fff',
                     }}
                   >
-                    <h4>Table {request.table_id}</h4>
+                    <h4>Table {request.tbl_Table?.table_number ?? request.table_id}</h4>
 
                     <p>
                       <strong>Request:</strong> {request.request_type}

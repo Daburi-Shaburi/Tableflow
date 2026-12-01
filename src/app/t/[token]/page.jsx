@@ -307,6 +307,37 @@ export default function CustomerTablesidePage({ params }) {
     }
   };
 
+  // Send server-validated, rate-limited assistance request
+  const handleRequestAssistance = async () => {
+    if (!session || !tableData?.isOccupied) {
+      await loadData();
+      return false;
+    }
+
+    try {
+      const res = await fetch(`/api/tableside/${token}/assistance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: session.getSessionId() }),
+      });
+
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(result.message || 'Unable to send assistance request.');
+        if (result.notOccupied || result.sessionExpired) {
+          await loadData();
+        }
+        return false;
+      }
+
+      return true;
+    } catch (err) {
+      console.error('Assistance request error:', err);
+      showToast('Network error while requesting assistance.');
+      return false;
+    }
+  };
+
   // 1. Loading State
   if (loading) {
     return (
@@ -599,6 +630,7 @@ export default function CustomerTablesidePage({ params }) {
         onRemoveFromCart={handleRemoveFromCart}
         onPlaceOrder={handlePlaceOrder}
         onRequestBillOut={handleRequestBillOut}
+        onRequestAssistance={handleRequestAssistance}
         onRefreshData={loadData}
       />
 

@@ -1,4 +1,4 @@
-import { supabase, testSupabaseConnection } from './supabase/client';
+import { supabase } from './supabase/client';
 
 /**
  * Returns the start of the current 24-hour cycle (today at midnight 00:00:00.000).
@@ -122,7 +122,6 @@ export function calculateEstimatedWaitTime(waitingAhead = 0) {
 export const MAX_QUEUE_PAX = 20;
 
 export async function createQueueTicket(options = {}) {
-  // 0. Validate pax
   const numPax = parseInt(options.pax, 10);
   if (!Number.isInteger(numPax) || numPax <= 0) {
     throw new Error('Invalid number of diners.');
@@ -131,91 +130,17 @@ export async function createQueueTicket(options = {}) {
     throw new Error(`Maximum of ${MAX_QUEUE_PAX} diners per queue.`);
   }
 
-  // 1. Verify connection to Supabase and tbl_queue
-  const connection = await testSupabaseConnection();
-  if (!connection.isConnected) {
-    throw new Error(
-      `Database connection failed: ${connection.error || 'Unable to connect to Supabase.'}`
-    );
+  // Route through /api/queue so all kiosks share Manila midnight reset, waiting-only ETA, and conflict retries
+  const res = await fetch('/api/queue', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pax: numPax }),
+  });
+
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload?.data) {
+    throw new Error(payload?.message || 'Failed to generate queue number.');
   }
 
-  // 2. Determine prefix by pax size (A for 1-2, B for 3-4, C for 5+)
-  let cleanPrefix = (options.prefix || 'A').toUpperCase().trim();
-  if (numPax <= 2) cleanPrefix = 'A';
-  else if (numPax <= 4) cleanPrefix = 'B';
-  else cleanPrefix = 'C';
-
-  // 3. Generate the next 24-hour daily resetting sequence number
-  const { nextQueueNumber, queueCountToday } = await calculateNextDailyQueueNumber(cleanPrefix);
-  const queue_number = nextQueueNumber; // e.g. "C-001"
-
-  // 4. Insert into tbl_queue
-  const insertPayload = {
-    queue_number,
-    status: 'waiting',
-    pax: numPax,
-  };
-
-  console.log('Inserting into tbl_queue:', insertPayload);
-
-  const selectCols = 'queue_id, queue_number, status, pax';
-
-  let insertResult = await supabase
-    .from('tbl_queue')
-    .insert([insertPayload])
-    .select(selectCols)
-    .single();
-
-  // If queue_id has no default sequence, assign MAX(queue_id) + 1
-  if (insertResult.error?.message?.includes('queue_id')) {
-    const { data: maxRows } = await supabase
-      .from('tbl_queue')
-      .select('queue_id')
-      .order('queue_id', { ascending: false })
-      .limit(1);
-
-    const maxId = maxRows?.[0]?.queue_id ? parseInt(maxRows[0].queue_id, 10) : 0;
-    insertPayload.queue_id = isNaN(maxId) ? 1 : maxId + 1;
-
-    insertResult = await supabase
-      .from('tbl_queue')
-      .insert([insertPayload])
-      .select(selectCols)
-      .single();
-  }
-
-  // If table requires created_at without default value, retry with explicit timestamp
-  if (insertResult.error?.message?.includes('created_at')) {
-    insertResult = await supabase
-      .from('tbl_queue')
-      .insert([{ ...insertPayload, created_at: new Date().toISOString() }])
-      .select(selectCols)
-      .single();
-  }
-
-  if (insertResult.error) {
-    if (
-      insertResult.error.code === '42501' ||
-      insertResult.error.message?.includes('row-level security')
-    ) {
-      throw new Error(
-        'Row-Level Security (RLS) is blocking insert into tbl_queue. Please add an INSERT policy for anon in Supabase.'
-      );
-    }
-    throw new Error(
-      `Failed to insert into tbl_queue: ${insertResult.error.message} (code: ${insertResult.error.code})`
-    );
-  }
-
-  console.log('Inserted row:', insertResult.data);
-
-  const waitTime = calculateEstimatedWaitTime(queueCountToday);
-
-  return {
-    queue_id: insertResult.data?.queue_id,
-    queue_number: insertResult.data?.queue_number || queue_number,
-    status: insertResult.data?.status || 'waiting',
-    pax: insertResult.data?.pax ?? numPax,
-    waitTime,
-  };
+  return payload.data;
 }

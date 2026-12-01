@@ -3,6 +3,9 @@ import path from 'path';
 
 const STATE_FILE = path.join(process.cwd(), '.tableside-state.json');
 
+// In-memory fallback for read-only serverless filesystems (e.g. Vercel)
+let MEMORY_STATE = { tokens: {}, sessions: {}, orderSessions: {}, billingPings: {} };
+
 /**
  * Internal Repository Helper: LocalStateStore
  * Provides process-safe persistence for table QR tokens, active table session IDs,
@@ -14,7 +17,7 @@ export default class LocalStateStore {
       if (fs.existsSync(STATE_FILE)) {
         const raw = fs.readFileSync(STATE_FILE, 'utf8');
         const parsed = JSON.parse(raw);
-        return {
+        MEMORY_STATE = {
           tokens: parsed?.tokens && typeof parsed.tokens === 'object' ? parsed.tokens : {},
           sessions: parsed?.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
           orderSessions:
@@ -26,18 +29,20 @@ export default class LocalStateStore {
               ? parsed.billingPings
               : {},
         };
+        return MEMORY_STATE;
       }
     } catch (err) {
       console.warn('LocalStateStore read warning:', err.message);
     }
-    return { tokens: {}, sessions: {}, orderSessions: {}, billingPings: {} };
+    return MEMORY_STATE;
   }
 
   static #write(state) {
+    MEMORY_STATE = state;
     try {
       fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
     } catch (err) {
-      console.warn('LocalStateStore write warning:', err.message);
+      console.warn('LocalStateStore write warning (using in-memory fallback):', err.message);
     }
   }
 

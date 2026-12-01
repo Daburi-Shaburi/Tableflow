@@ -51,6 +51,91 @@ export default class OrderRepository {
       throw new Error('Cannot create order: no items provided.');
     }
 
+    // 0. Validate menu items, quantities, authoritative DB prices, and stock availability
+    const normalizedItems = items.map((item) => {
+      const menuItemId = Number(item.menu_item_id);
+      const quantity = Number(item.quantity);
+      if (!Number.isInteger(menuItemId) || menuItemId <= 0) {
+        throw new Error('Invalid menu item in order.');
+      }
+      if (!Number.isInteger(quantity) || quantity <= 0 || quantity > 99) {
+        throw new Error('Item quantity must be a whole number between 1 and 99.');
+      }
+      return { menu_item_id: menuItemId, quantity };
+    });
+
+    const requestedIds = [...new Set(normalizedItems.map((i) => i.menu_item_id))];
+    let menuQuery = await this.#supabase
+      .from('tbl_MenuItem')
+      .select('menu_item_id, item_name, price, is_available, inventory_id')
+      .in('menu_item_id', requestedIds)
+      .is('deleted_at', null);
+
+    if (
+      menuQuery.error &&
+      (menuQuery.error.code === '42703' || String(menuQuery.error.message || '').includes('deleted_at'))
+    ) {
+      menuQuery = await this.#supabase
+        .from('tbl_MenuItem')
+        .select('menu_item_id, item_name, price, is_available, inventory_id')
+        .in('menu_item_id', requestedIds);
+    }
+
+    if (menuQuery.error) {
+      throw new Error('Unable to validate menu items right now.');
+    }
+
+    const menuById = new Map((menuQuery.data || []).map((row) => [Number(row.menu_item_id), row]));
+    const neededByInventory = new Map();
+    const itemNameByInventory = new Map();
+
+    const verifiedItems = normalizedItems.map((item) => {
+      const dbMenu = menuById.get(item.menu_item_id);
+      if (!dbMenu) {
+        throw new Error(`Menu item #${item.menu_item_id} is no longer on the menu.`);
+      }
+      if (dbMenu.is_available === false) {
+        throw new Error(`${dbMenu.item_name} is currently unavailable.`);
+      }
+      if (dbMenu.inventory_id) {
+        const invId = Number(dbMenu.inventory_id);
+        neededByInventory.set(invId, (neededByInventory.get(invId) || 0) + item.quantity);
+        itemNameByInventory.set(invId, dbMenu.item_name);
+      }
+      return {
+        menu_item_id: dbMenu.menu_item_id,
+        item_name: dbMenu.item_name,
+        quantity: item.quantity,
+        price: Number(dbMenu.price) || 0,
+      };
+    });
+
+    // Check live stock levels before accepting the order
+    if (neededByInventory.size > 0) {
+      const { data: invRows, error: invCheckErr } = await this.#supabase
+        .from('tbl_Inventory')
+        .select('inventory_id, item_name, quantity')
+        .in('inventory_id', [...neededByInventory.keys()]);
+
+      if (invCheckErr) {
+        throw new Error('Unable to verify item stock availability.');
+      }
+
+      const invById = new Map((invRows || []).map((r) => [Number(r.inventory_id), r]));
+      for (const [invId, needed] of neededByInventory.entries()) {
+        const inv = invById.get(invId);
+        const available = inv ? Number(inv.quantity) || 0 : 0;
+        if (available < needed) {
+          const label = itemNameByInventory.get(invId) || inv?.item_name || `Item #${invId}`;
+          throw new Error(
+            available <= 0
+              ? `${label} is currently out of stock.`
+              : `Not enough stock for ${label} (only ${available} left).`
+          );
+        }
+      }
+    }
+
     // First order in the current sitting is 'Initial'; subsequent orders in this sitting are 'Add-on'
     let resolvedOrderType = orderType;
     if (!resolvedOrderType || (resolvedOrderType !== 'Initial' && resolvedOrderType !== 'Add-on')) {
@@ -97,12 +182,12 @@ export default class OrderRepository {
     const orderId = orderData.order_id;
     LocalStateStore.setOrderSession(orderId, sessionId);
 
-    // 2. Insert into tbl_OrderItem
-    const itemsToInsert = items.map((item) => ({
+    // 2. Insert into tbl_OrderItem using authoritative server-side prices
+    const itemsToInsert = verifiedItems.map((item) => ({
       order_id: orderId,
-      menu_item_id: Number(item.menu_item_id),
-      quantity: Number(item.quantity) || 1,
-      price_at_order: Number(item.price) || 0,
+      menu_item_id: item.menu_item_id,
+      quantity: item.quantity,
+      price_at_order: item.price,
     }));
 
     const { data: insertedItems, error: itemsError } = await this.#supabase
@@ -118,19 +203,19 @@ export default class OrderRepository {
     // 3. Deduct inventory. The order is already saved, so a stock problem must never
     //    make createOrder fail; errors are logged instead.
     try {
-      await this.#deductInventory(items);
+      await this.#deductInventory(verifiedItems);
     } catch (err) {
       console.error('OrderRepository: inventory deduction failed:', err);
     }
 
     // 4. Assemble and return Order domain entity
     const orderItems = (insertedItems || []).map((row, idx) => {
-      const original = items[idx] || {};
+      const original = verifiedItems[idx] || {};
       return new OrderItem({
         id: row.order_item_id,
         orderId: row.order_id,
         menuItemId: row.menu_item_id,
-        name: original.item_name || original.name || `Item #${row.menu_item_id}`,
+        name: original.item_name || `Item #${row.menu_item_id}`,
         quantity: row.quantity,
         price: row.price_at_order,
       });

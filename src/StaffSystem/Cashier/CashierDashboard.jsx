@@ -76,8 +76,14 @@ function ReceiptContent({ receipt }) {
       <div className="pay-row"><span>Group size</span><span>{paxLabel(receipt.pax)}</span></div>
       <div className="pay-row">
         <span>{receipt.pax} × {formatPeso(PRICE_PER_PAX)}</span>
-        <span>{formatPeso(receipt.total)}</span>
+        <span>{formatPeso(receipt.baseTotal ?? receipt.pax * PRICE_PER_PAX)}</span>
       </div>
+      {Number(receipt.addonsTotal) > 0 && (
+        <div className="pay-row">
+          <span>Orders &amp; Add-ons</span>
+          <span>{formatPeso(receipt.addonsTotal)}</span>
+        </div>
+      )}
       <div className="pay-row"><span>Payment method</span><span>{receipt.paymentMethod}</span></div>
       <div className="pay-row pay-row--total"><span>Total paid</span><span>{formatPeso(receipt.total)}</span></div>
       <p className="receipt-sheet__sub">

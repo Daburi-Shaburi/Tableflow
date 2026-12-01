@@ -1,5 +1,6 @@
 'use client';
 
+import { useState, useMemo } from 'react';
 import { supabase } from '../lib/supabase/client';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import './order.css';
@@ -26,13 +27,6 @@ const FALLBACK_MENU = [
   { menu_item_id: 10, item_name: 'Vanilla Ice Cream', price: 55, category_name: 'Desserts', description: 'Rich and creamy dessert' },
 ];
 
-function formatPeso(amount) {
-  return `₱${Number(amount || 0).toLocaleString('en-PH', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
-
 function getItemEmoji(item) {
   const cat = String(item.category_name || '').toLowerCase();
   const name = String(item.item_name || '').toLowerCase();
@@ -51,7 +45,7 @@ export default function TablesideOrderView({
   remainingTime = '2:00:00',
   timerState = 'normal',
   warningMinutes = 15,
-  table = null,
+  table: _table = null,
   isClosed = false,
   billingOutRequested = false,
   menu = [],
@@ -62,6 +56,7 @@ export default function TablesideOrderView({
   onRemoveFromCart,
   onPlaceOrder,
   onRequestBillOut,
+  onRequestAssistance,
   onRefreshData: _onRefreshData = null,
 }) {
   const [activeNav, setActiveNav] = useState('menu'); // 'menu' | 'orders' | 'bill'
@@ -74,9 +69,9 @@ export default function TablesideOrderView({
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const pendingAssistanceIdsRef = useRef(new Set());
 
-  // Active menu items (from DB or fallback)
+  // Active menu items strictly from DB (no fake placeholder menu)
   const activeMenu = useMemo(() => {
-    return Array.isArray(menu) && menu.length > 0 ? menu : FALLBACK_MENU;
+    return Array.isArray(menu) ? menu : [];
   }, [menu]);
 
   // Filtered menu items by category and search query
@@ -182,15 +177,13 @@ export default function TablesideOrderView({
         return;
       }
 
-      const { data: insertedRequest, error } = await supabase
+      const { error } = await supabase
         .from('tbl_AssistanceRequest')
         .insert({
           table_id: table.table_id,
           request_type: 'Assistance',
           status: 'Pending',
-        })
-        .select('request_id')
-        .single();
+        });
 
       if (error) {
         console.error(error);
@@ -202,17 +195,9 @@ export default function TablesideOrderView({
         return;
       }
 
-      if (insertedRequest?.request_id !== undefined && insertedRequest?.request_id !== null) {
-        pendingAssistanceIdsRef.current.add(insertedRequest.request_id);
-      }
-
       setActiveModal('assist-done');
-    } catch (err) {
-      console.error(err);
-
-      alert(
-        'Network error while requesting assistance.'
-      );
+    } else {
+      setActiveModal(null);
     }
   };
 

@@ -51,18 +51,14 @@ export default function useTables(user = null) {
   const [error, setError] = useState(null);
   const [now, setNow] = useState(() => Date.now());
 
-  const userId = user?.id;
   const authToken = user?.authToken;
   const staffHeaders = useMemo(() => {
     const headers = { 'Content-Type': 'application/json' };
     if (authToken) {
       headers['Authorization'] = `Bearer ${authToken}`;
     }
-    if (userId) {
-      headers['x-staff-user-id'] = String(userId);
-    }
     return headers;
-  }, [userId, authToken]);
+  }, [authToken]);
 
   const refresh = useCallback(async () => {
     try {
