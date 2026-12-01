@@ -7,7 +7,7 @@ import { useStaffHeader } from '../Shared/useStaffHeader';
 // ---- Config -------------------------------------------------------------
 const LOW_STOCK_RATIO = 0.25; // low stock = 25% or less of the full stock level
 const HISTORY_LIMIT = 200;
-const INV_PER_PAGE = 8;
+const INV_PER_PAGE = 10;
 const HISTORY_PER_PAGE = 10;
 const UNIT_OPTIONS = ['pcs', 'kg', 'g', 'L', 'mL', 'pack', 'packs', 'bottle', 'bottles', 'cup', 'serving'];
 
@@ -764,11 +764,15 @@ export default function InventoryDashboard({ user, onLogout }) {
               tabIndex={0}
               aria-pressed={statusFilter === 'low'}
               aria-label="Show low stock items"
-              onClick={() => setStatusFilter('low')}
+              onClick={() => {
+                setStatusFilter('low');
+                setInvPage(1);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   setStatusFilter('low');
+                  setInvPage(1);
                 }
               }}
             >
@@ -786,11 +790,15 @@ export default function InventoryDashboard({ user, onLogout }) {
               tabIndex={0}
               aria-pressed={statusFilter === 'out'}
               aria-label="Show out of stock items"
-              onClick={() => setStatusFilter('out')}
+              onClick={() => {
+                setStatusFilter('out');
+                setInvPage(1);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   setStatusFilter('out');
+                  setInvPage(1);
                 }
               }}
             >
@@ -814,7 +822,10 @@ export default function InventoryDashboard({ user, onLogout }) {
                   autoComplete="off"
                   aria-label="Search inventory"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setInvPage(1);
+                  }}
                 />
               </div>
               <select
@@ -822,7 +833,10 @@ export default function InventoryDashboard({ user, onLogout }) {
                 id="inv-category"
                 aria-label="Filter by category"
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setInvPage(1);
+                }}
               >
                 <option value="all">All Categories</option>
                 {categoryOptions.map((cat) => (
@@ -834,7 +848,10 @@ export default function InventoryDashboard({ user, onLogout }) {
                 id="inv-status"
                 aria-label="Filter by status"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setInvPage(1);
+                }}
               >
                 <option value="all">All Status</option>
                 <option value="in">In Stock</option>
@@ -873,7 +890,7 @@ export default function InventoryDashboard({ user, onLogout }) {
                       </td>
                     </tr>
                   ) : (
-                    filteredInventory.map((item) => {
+                    paginatedInventory.map((item) => {
                       const category = getItemCategory(item);
                       const qty = Number(item.quantity) || 0;
                       const threshold = Number(item.low_stock_threshold) || 0;
@@ -979,15 +996,49 @@ export default function InventoryDashboard({ user, onLogout }) {
               </table>
             </div>
             <div className="table-foot">
-              <span className="pill" id="inv-count-pill">
-                {filteredInventory.length === inventory.length
-                  ? `${inventory.length} ${inventory.length === 1 ? 'item' : 'items'}`
-                  : `${filteredInventory.length} of ${inventory.length} items`}
-              </span>
-              <span className="table-note">
-                <svg className="icon"><use href="#icon-info" /></svg>
-                Low stock means 25% or less of the full stock level is left.
-              </span>
+              <div className="table-foot-left">
+                <span className="pill" id="inv-count-pill">
+                  {filteredInventory.length === 0
+                    ? '0 items'
+                    : `Showing ${invStartIndex + 1}–${Math.min(invStartIndex + INV_PER_PAGE, filteredInventory.length)} of ${filteredInventory.length} ${filteredInventory.length === 1 ? 'item' : 'items'}`}
+                </span>
+                <span className="table-note">
+                  <svg className="icon"><use href="#icon-info" /></svg>
+                  Low stock means 25% or less of the full stock level is left.
+                </span>
+              </div>
+
+              {totalInvPages > 1 && (
+                <nav className="pagination" aria-label="Inventory pages">
+                  <button
+                    type="button"
+                    className="page-btn"
+                    disabled={safeInvPage <= 1}
+                    onClick={() => setInvPage((p) => Math.max(1, p - 1))}
+                  >
+                    Prev
+                  </button>
+                  {Array.from({ length: totalInvPages }, (_, i) => i + 1).map((page) => (
+                    <button
+                      key={page}
+                      type="button"
+                      className={`page-btn ${page === safeInvPage ? 'is-active' : ''}`}
+                      aria-current={page === safeInvPage ? 'page' : undefined}
+                      onClick={() => setInvPage(page)}
+                    >
+                      {page}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="page-btn"
+                    disabled={safeInvPage >= totalInvPages}
+                    onClick={() => setInvPage((p) => Math.min(totalInvPages, p + 1))}
+                  >
+                    Next
+                  </button>
+                </nav>
+              )}
             </div>
           </section>
         </div>
@@ -1164,7 +1215,7 @@ export default function InventoryDashboard({ user, onLogout }) {
                       </td>
                     </tr>
                   ) : (
-                    historyRows.map((record) => {
+                    paginatedHistory.map((record) => {
                       const delta = Number(record.quantity_change);
                       return (
                         <tr key={record.inv_transaction_id}>
@@ -1202,11 +1253,49 @@ export default function InventoryDashboard({ user, onLogout }) {
               </table>
             </div>
             <div className="table-foot">
-              <span className="pill" id="history-count-pill">{history.length} records</span>
-              <span className="table-note">
-                <svg className="icon"><use href="#icon-info" /></svg>
-                Showing the latest {HISTORY_LIMIT} changes.
-              </span>
+              <div className="table-foot-left">
+                <span className="pill" id="history-count-pill">
+                  {historyRows.length === 0
+                    ? '0 records'
+                    : `Showing ${historyStartIndex + 1}–${Math.min(historyStartIndex + HISTORY_PER_PAGE, historyRows.length)} of ${historyRows.length} records`}
+                </span>
+                <span className="table-note">
+                  <svg className="icon"><use href="#icon-info" /></svg>
+                  Showing the latest {HISTORY_LIMIT} changes.
+                </span>
+              </div>
+
+              {totalHistoryPages > 1 && (
+                <nav className="pagination" aria-label="Stock history pages">
+                  <button
+                    type="button"
+                    className="page-btn"
+                    disabled={safeHistoryPage <= 1}
+                    onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                  >
+                    Prev
+                  </button>
+                  {Array.from({ length: totalHistoryPages }, (_, i) => i + 1).map((page) => (
+                    <button
+                      key={page}
+                      type="button"
+                      className={`page-btn ${page === safeHistoryPage ? 'is-active' : ''}`}
+                      aria-current={page === safeHistoryPage ? 'page' : undefined}
+                      onClick={() => setHistoryPage(page)}
+                    >
+                      {page}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="page-btn"
+                    disabled={safeHistoryPage >= totalHistoryPages}
+                    onClick={() => setHistoryPage((p) => Math.min(totalHistoryPages, p + 1))}
+                  >
+                    Next
+                  </button>
+                </nav>
+              )}
             </div>
           </section>
         </div>

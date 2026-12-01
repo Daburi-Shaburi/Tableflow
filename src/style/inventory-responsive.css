@@ -136,4 +136,9 @@
     align-items: baseline;
     justify-content: space-between;
   }
+
+  .inventory-page .pagination {
+    width: 100%;
+    justify-content: center;
+  }
 }

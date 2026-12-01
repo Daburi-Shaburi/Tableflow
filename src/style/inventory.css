@@ -399,11 +399,61 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 12px 16px;
   flex-wrap: wrap;
   padding: 14px 20px;
   background: #fcf6ef;
   border-top: 1px solid var(--line);
+}
+
+.inventory-page .table-foot-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.inventory-page .pagination {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.inventory-page .page-btn {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  color: var(--brand-dark);
+  border: 1.5px solid var(--line);
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.inventory-page .page-btn:hover:not(:disabled):not(.is-active) {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.inventory-page .page-btn.is-active {
+  background: var(--brand-dark);
+  border-color: var(--brand-dark);
+  color: #ffffff;
+  box-shadow: 0 3px 8px rgba(90, 29, 22, 0.22);
+}
+
+.inventory-page .page-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .inventory-page .table-note {
