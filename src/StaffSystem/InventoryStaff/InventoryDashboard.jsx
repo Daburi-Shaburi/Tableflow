@@ -7,6 +7,8 @@ import { useStaffHeader } from '../Shared/useStaffHeader';
 // ---- Config -------------------------------------------------------------
 const LOW_STOCK_RATIO = 0.25; // low stock = 25% or less of the full stock level
 const HISTORY_LIMIT = 200;
+const INV_PER_PAGE = 8;
+const HISTORY_PER_PAGE = 10;
 const UNIT_OPTIONS = ['pcs', 'kg', 'g', 'L', 'mL', 'pack', 'packs', 'bottle', 'bottles', 'cup', 'serving'];
 
 const REASON_OPTIONS = {
@@ -90,10 +92,12 @@ export default function InventoryDashboard({ user, onLogout }) {
   const [menuItems, setMenuItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Inventory Levels filters
+  // Inventory Levels filters & pagination
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'in' | 'low' | 'out' | 'restock'
+  const [invPage, setInvPage] = useState(1);
+  const [historyPage, setHistoryPage] = useState(1);
 
   // Add Item form
   const [form, setForm] = useState(EMPTY_FORM);
@@ -278,6 +282,14 @@ export default function InventoryDashboard({ user, onLogout }) {
     });
   }, [inventory, searchQuery, categoryFilter, statusFilter, getItemCategory]);
 
+  const totalInvPages = Math.max(1, Math.ceil(filteredInventory.length / INV_PER_PAGE));
+  const safeInvPage = Math.min(invPage, totalInvPages);
+  const invStartIndex = (safeInvPage - 1) * INV_PER_PAGE;
+  const paginatedInventory = useMemo(
+    () => filteredInventory.slice(invStartIndex, invStartIndex + INV_PER_PAGE),
+    [filteredInventory, invStartIndex]
+  );
+
   // Stock History rows with running stock level after each transaction
   const historyRows = useMemo(() => {
     const inventoryById = new Map(inventory.map((i) => [i.inventory_id, i]));
@@ -301,6 +313,14 @@ export default function InventoryDashboard({ user, onLogout }) {
       };
     });
   }, [history, inventory]);
+
+  const totalHistoryPages = Math.max(1, Math.ceil(historyRows.length / HISTORY_PER_PAGE));
+  const safeHistoryPage = Math.min(historyPage, totalHistoryPages);
+  const historyStartIndex = (safeHistoryPage - 1) * HISTORY_PER_PAGE;
+  const paginatedHistory = useMemo(
+    () => historyRows.slice(historyStartIndex, historyStartIndex + HISTORY_PER_PAGE),
+    [historyRows, historyStartIndex]
+  );
 
   // ---- Update Stock Modal Calculations ------------------------------------
   const openUpdateModal = (item) => {
@@ -692,11 +712,15 @@ export default function InventoryDashboard({ user, onLogout }) {
               tabIndex={0}
               aria-pressed={statusFilter === 'all'}
               aria-label="Show all items"
-              onClick={() => setStatusFilter('all')}
+              onClick={() => {
+                setStatusFilter('all');
+                setInvPage(1);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   setStatusFilter('all');
+                  setInvPage(1);
                 }
               }}
             >
@@ -714,11 +738,15 @@ export default function InventoryDashboard({ user, onLogout }) {
               tabIndex={0}
               aria-pressed={statusFilter === 'in'}
               aria-label="Show items in stock"
-              onClick={() => setStatusFilter('in')}
+              onClick={() => {
+                setStatusFilter('in');
+                setInvPage(1);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   setStatusFilter('in');
+                  setInvPage(1);
                 }
               }}
             >
