@@ -1,15 +1,22 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { supabase } from '../../lib/supabase/client';
 import '../../style/frontdesk.css';
 import '../../style/inventory.css';
 import '../../style/inventory-responsive.css';
 import { useStaffHeader } from '../Shared/useStaffHeader';
 
 // ---- Config -------------------------------------------------------------
-// Change this if tbl_InventoryTransaction has a CHECK constraint on adjustment_type.
-const INITIAL_STOCK_REASON = 'Initial Stock';
 const LOW_STOCK_RATIO = 0.25; // low stock = 25% or less of the full stock level
 const HISTORY_LIMIT = 200;
+const UNIT_OPTIONS = ['pcs', 'kg', 'g', 'L', 'mL', 'pack', 'packs', 'bottle', 'bottles', 'cup', 'serving'];
+
+const REASON_OPTIONS = {
+  in: ['New delivery', 'Returned to stock', 'Other'],
+  out: ['Used in kitchen', 'Spoiled / expired', 'Damaged / wasted', 'Other'],
+  set: ['Stock count correction', 'Other'],
+};
+
+const EMPTY_FORM = { menuItemId: '', unit: 'pcs', qty: '', expiry: '' };
+const EMPTY_UPDATE = { mode: 'in', qty: '', reason: '', note: '' };
 
 function getStatus(qty, threshold) {
   const q = Number(qty);
@@ -18,8 +25,58 @@ function getStatus(qty, threshold) {
   return 'In Stock';
 }
 
-const UNIT_OPTIONS = ['pcs', 'kg', 'g', 'L', 'mL', 'pack', 'bottle', 'serving'];
-const EMPTY_FORM = { menuItemId: '', unit: 'pcs', qty: '', expiry: '' };
+function getStatusKey(status) {
+  if (status === 'Out of Stock') return 'out';
+  if (status === 'Low Stock') return 'low';
+  return 'in';
+}
+
+function formatNum(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '0';
+  return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
+}
+
+function formatDateShort(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr.length === 10 ? `${dateStr}T00:00:00` : dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function formatTimeShort(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+}
+
+function getExpiryBadge(expiration, todayStr) {
+  if (!expiration) return null;
+  const expDate = new Date(`${String(expiration).slice(0, 10)}T00:00:00`);
+  const todayDate = new Date(`${todayStr}T00:00:00`);
+  if (Number.isNaN(expDate.getTime()) || Number.isNaN(todayDate.getTime())) return null;
+
+  const days = Math.round((expDate.getTime() - todayDate.getTime()) / 86400000);
+  if (days < 0) return { label: 'Expired', tone: 'danger' };
+  if (days === 0) return { label: 'Expires today', tone: 'danger' };
+  if (days <= 7) {
+    return {
+      label: `Expires in ${days} ${days === 1 ? 'day' : 'days'}`,
+      tone: 'warning',
+    };
+  }
+  return null;
+}
+
+function sanitizeDecimalInput(raw) {
+  let v = String(raw || '').replace(/[^0-9.]/g, '');
+  const firstDot = v.indexOf('.');
+  if (firstDot !== -1) {
+    v = v.slice(0, firstDot + 1) + v.slice(firstDot + 1).replace(/\./g, '');
+  }
+  return v;
+}
 
 export default function InventoryDashboard({ user, onLogout }) {
   const { currentTime, firstName } = useStaffHeader(user, 'Inventory');
@@ -27,18 +84,44 @@ export default function InventoryDashboard({ user, onLogout }) {
   const [activeView, setActiveView] = useState('inventory'); // 'inventory' | 'add' | 'history'
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+
   const [inventory, setInventory] = useState([]);
   const [history, setHistory] = useState([]);
   const [menuItems, setMenuItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Inventory Levels filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'in' | 'low' | 'out' | 'restock'
 
   // Add Item form
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
+  // Update Stock modal
+  const [updateTarget, setUpdateTarget] = useState(null);
+  const [updateForm, setUpdateForm] = useState(EMPTY_UPDATE);
+  const [updateError, setUpdateError] = useState('');
+  const [updatingStock, setUpdatingStock] = useState(false);
+
+  // Delete Item modal
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingItem, setDeletingItem] = useState(false);
+
   // Toasts
   const [toasts, setToasts] = useState([]);
   const toastId = useRef(0);
+
+  const userId = user?.id ?? user?.user_id;
+  const authToken = user?.authToken;
+  const staffHeaders = useMemo(() => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+    if (userId) headers['x-staff-user-id'] = String(userId);
+    return headers;
+  }, [userId, authToken]);
 
   const showToast = useCallback((message, type = 'success') => {
     const id = ++toastId.current;
@@ -46,97 +129,68 @@ export default function InventoryDashboard({ user, onLogout }) {
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3500);
   }, []);
 
-  // ---- Loaders ------------------------------------------------------------
-  const loadInventory = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('tbl_Inventory')
-      .select('*')
-      .order('item_name');
-
-    if (error) {
-      console.error(error);
-      return;
-    }
-    setInventory(data || []);
-  }, []);
-
-  const loadHistory = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('tbl_InventoryTransaction')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(HISTORY_LIMIT);
-
-    if (error) {
-      console.error(error);
-      return;
-    }
-    setHistory(data || []);
-  }, []);
-
-  const loadMenuItems = useCallback(async () => {
-    const selectWithCategory = `
-      *,
-      tbl_MenuCategory (
-        category_id,
-        category_type
-      )
-    `;
-
-    let { data, error } = await supabase
-      .from('tbl_MenuItem')
-      .select(selectWithCategory)
-      .is('deleted_at', null)
-      .order('item_name');
-
-    if (error && (error.code === '42703' || String(error.message || '').includes('deleted_at'))) {
-      const retry = await supabase
-        .from('tbl_MenuItem')
-        .select(selectWithCategory)
-        .order('item_name');
-      data = retry.data;
-      error = retry.error;
-    }
-
-    if (error) {
-      let fallback = await supabase
-        .from('tbl_MenuItem')
-        .select('*')
-        .is('deleted_at', null)
-        .order('item_name');
-
-      if (fallback.error) {
-        fallback = await supabase
-          .from('tbl_MenuItem')
-          .select('*')
-          .order('item_name');
+  // ---- Loader -------------------------------------------------------------
+  const loadInventoryData = useCallback(async () => {
+    try {
+      const res = await fetch('/api/inventory', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) {
+        console.error('Inventory load error:', data.message);
+        return;
       }
-      data = fallback.data;
-      error = fallback.error;
+      setInventory(Array.isArray(data.inventory) ? data.inventory : []);
+      setHistory(Array.isArray(data.history) ? data.history : []);
+      setMenuItems(Array.isArray(data.menuItems) ? data.menuItems : []);
+    } catch (err) {
+      console.error('Inventory fetch error:', err);
+    } finally {
+      setLoading(false);
     }
-
-    if (error) {
-      console.error(error);
-      return;
-    }
-    setMenuItems(data || []);
   }, []);
 
   useEffect(() => {
-    loadInventory();
-    loadHistory();
-    loadMenuItems();
+    let ignore = false;
+    async function init() {
+      try {
+        const res = await fetch('/api/inventory', { cache: 'no-store' });
+        const data = await res.json();
+        if (!ignore && res.ok) {
+          setInventory(Array.isArray(data.inventory) ? data.inventory : []);
+          setHistory(Array.isArray(data.history) ? data.history : []);
+          setMenuItems(Array.isArray(data.menuItems) ? data.menuItems : []);
+        }
+      } catch (err) {
+        if (!ignore) console.error('Inventory fetch error:', err);
+      } finally {
+        if (!ignore) setLoading(false);
+      }
+    }
+    init();
 
     const poll = setInterval(() => {
-      loadInventory();
-      loadHistory();
-    }, 3000);
+      if (!ignore) loadInventoryData();
+    }, 5000);
 
-    return () => clearInterval(poll);
-  }, [loadInventory, loadHistory, loadMenuItems]);
+    return () => {
+      ignore = true;
+      clearInterval(poll);
+    };
+  }, [loadInventoryData]);
+
+  // Escape key closes active pop-up modals
+  useEffect(() => {
+    if (!updateTarget && !deleteTarget && !logoutModalOpen) return;
+    function handleKeyDown(e) {
+      if (e.key !== 'Escape') return;
+      if (updateTarget && !updatingStock) setUpdateTarget(null);
+      if (deleteTarget && !deletingItem) setDeleteTarget(null);
+      if (logoutModalOpen) setLogoutModalOpen(false);
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [updateTarget, updatingStock, deleteTarget, deletingItem, logoutModalOpen]);
 
   // ---- Derived data -------------------------------------------------------
-  // Menu items that are not yet tracked in inventory
   const availableMenuItems = useMemo(
     () => menuItems.filter((m) => !m.inventory_id),
     [menuItems]
@@ -155,13 +209,76 @@ export default function InventoryDashboard({ user, onLogout }) {
     return map;
   }, [menuItems]);
 
-  const getCategory = (m) =>
-    m?.tbl_MenuCategory?.category_type ?? m?.category ?? m?.category_name ?? '';
-  const getUnit = (m) => m?.unit ?? 'pcs';
+  const getCategory = useCallback(
+    (m) => m?.tbl_MenuCategory?.category_type ?? m?.category ?? m?.category_name ?? '',
+    []
+  );
 
-  // History rows with item name and the stock level AFTER each change.
-  // Works backwards from the current quantity, so no extra DB column is needed
-  // (as long as every stock change is logged in tbl_InventoryTransaction).
+  const getItemCategory = useCallback(
+    (invItem) => {
+      const linked = menuByInventoryId.get(invItem?.inventory_id);
+      return getCategory(linked) || 'Uncategorized';
+    },
+    [menuByInventoryId, getCategory]
+  );
+
+  const categoryOptions = useMemo(() => {
+    const set = new Set();
+    inventory.forEach((item) => {
+      const cat = getItemCategory(item);
+      if (cat) set.add(cat);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [inventory, getItemCategory]);
+
+  const stats = useMemo(() => {
+    let inCount = 0;
+    let lowCount = 0;
+    let outCount = 0;
+    inventory.forEach((item) => {
+      const st = getStatus(item.quantity, item.low_stock_threshold);
+      if (st === 'Out of Stock') outCount += 1;
+      else if (st === 'Low Stock') lowCount += 1;
+      else inCount += 1;
+    });
+    return { total: inventory.length, inCount, lowCount, outCount };
+  }, [inventory]);
+
+  const filteredInventory = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = inventory.filter((item) => {
+      const cat = getItemCategory(item);
+      const st = getStatus(item.quantity, item.low_stock_threshold);
+      const stKey = getStatusKey(st);
+
+      if (q) {
+        const matchName = String(item.item_name || '').toLowerCase().includes(q);
+        const matchCat = String(cat || '').toLowerCase().includes(q);
+        if (!matchName && !matchCat) return false;
+      }
+
+      if (categoryFilter !== 'all' && cat.toLowerCase() !== categoryFilter.toLowerCase()) {
+        return false;
+      }
+
+      if (statusFilter === 'in' && stKey !== 'in') return false;
+      if (statusFilter === 'low' && stKey !== 'low') return false;
+      if (statusFilter === 'out' && stKey !== 'out') return false;
+      if (statusFilter === 'restock' && stKey !== 'low' && stKey !== 'out') return false;
+
+      return true;
+    });
+
+    const priority = { out: 0, low: 1, in: 2 };
+    return [...list].sort((a, b) => {
+      const pa = priority[getStatusKey(getStatus(a.quantity, a.low_stock_threshold))];
+      const pb = priority[getStatusKey(getStatus(b.quantity, b.low_stock_threshold))];
+      if (pa !== pb) return pa - pb;
+      return String(a.item_name || '').localeCompare(String(b.item_name || ''));
+    });
+  }, [inventory, searchQuery, categoryFilter, statusFilter, getItemCategory]);
+
+  // Stock History rows with running stock level after each transaction
   const historyRows = useMemo(() => {
     const inventoryById = new Map(inventory.map((i) => [i.inventory_id, i]));
     const running = new Map(inventory.map((i) => [i.inventory_id, Number(i.quantity)]));
@@ -185,40 +302,148 @@ export default function InventoryDashboard({ user, onLogout }) {
     });
   }, [history, inventory]);
 
-  // ---- Actions ------------------------------------------------------------
-  const handleAddStock = async (item, amount) => {
-    const newQty = Number(item.quantity) + amount;
-    const status = getStatus(newQty, item.low_stock_threshold);
+  // ---- Update Stock Modal Calculations ------------------------------------
+  const openUpdateModal = (item) => {
+    setUpdateTarget(item);
+    setUpdateForm(EMPTY_UPDATE);
+    setUpdateError('');
+  };
 
-    const { error } = await supabase
-      .from('tbl_Inventory')
-      .update({
-        quantity: newQty,
-        status,
-        last_updated_at: new Date().toISOString(),
-      })
-      .eq('inventory_id', item.inventory_id);
+  const handleUpdateModeChange = (mode) => {
+    setUpdateForm((prev) => ({
+      ...prev,
+      mode,
+      reason: '',
+      note: '',
+    }));
+    setUpdateError('');
+  };
 
-    if (error) {
-      showToast(error.message, 'error');
+  const updatePreview = useMemo(() => {
+    if (!updateTarget) return { valid: false, value: null, invalidMessage: '' };
+    if (updateForm.qty === '') return { valid: false, value: null, invalidMessage: '' };
+
+    const amount = Number(updateForm.qty);
+    if (!Number.isFinite(amount)) {
+      return { valid: false, value: null, invalidMessage: 'Enter a valid number.' };
+    }
+
+    const current = Number(updateTarget.quantity) || 0;
+    if (updateForm.mode === 'in') {
+      if (amount <= 0) {
+        return { valid: false, value: null, invalidMessage: 'Amount must be greater than 0.' };
+      }
+      return { valid: true, value: Number((current + amount).toFixed(4)), invalidMessage: '' };
+    }
+
+    if (updateForm.mode === 'out') {
+      if (amount <= 0) {
+        return { valid: false, value: null, invalidMessage: 'Amount must be greater than 0.' };
+      }
+      const next = Number((current - amount).toFixed(4));
+      if (next < 0) {
+        return {
+          valid: false,
+          value: next,
+          invalidMessage: 'Exceeds current stock',
+        };
+      }
+      return { valid: true, value: next, invalidMessage: '' };
+    }
+
+    if (amount < 0) {
+      return { valid: false, value: null, invalidMessage: 'Count cannot be negative.' };
+    }
+    return { valid: true, value: Number(amount.toFixed(4)), invalidMessage: '' };
+  }, [updateTarget, updateForm.qty, updateForm.mode]);
+
+  const handleConfirmUpdateStock = async (e) => {
+    e.preventDefault();
+    if (!updateTarget || updatingStock) return;
+
+    if (!updatePreview.valid) {
+      setUpdateError(updatePreview.invalidMessage || 'Please enter a valid stock quantity.');
       return;
     }
 
-    const { error: txError } = await supabase.from('tbl_InventoryTransaction').insert({
-      inventory_id: item.inventory_id,
-      adjustment_type: 'Restock',
-      quantity_change: amount,
-    });
-
-    if (txError) {
-      console.error('History insert failed:', txError.message, txError.code, txError.details, txError.hint);
-      showToast(`History not recorded: ${txError.message}`, 'error');
+    if (!updateForm.reason) {
+      setUpdateError('Please select a reason.');
+      return;
     }
 
-    loadInventory();
-    loadHistory();
+    if (updateForm.reason === 'Other' && !updateForm.note.trim()) {
+      setUpdateError('Please enter a note explaining the reason.');
+      return;
+    }
+
+    setUpdatingStock(true);
+    setUpdateError('');
+    try {
+      const res = await fetch(`/api/inventory/${updateTarget.inventory_id}`, {
+        method: 'PATCH',
+        headers: staffHeaders,
+        body: JSON.stringify({
+          mode: updateForm.mode,
+          quantity: Number(updateForm.qty),
+          reason: updateForm.reason,
+          note: updateForm.note.trim(),
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setUpdateError(data.message || 'Unable to update stock.');
+        return;
+      }
+
+      if (data.warning) {
+        showToast(data.warning, 'warning');
+      } else {
+        showToast(
+          `${updateTarget.item_name} updated to ${formatNum(data.item?.quantity)} ${updateTarget.unit || ''}.`.trim()
+        );
+      }
+
+      setUpdateTarget(null);
+      setUpdateForm(EMPTY_UPDATE);
+      await loadInventoryData();
+    } catch (err) {
+      console.error('Update stock error:', err);
+      setUpdateError('Network error while updating stock.');
+    } finally {
+      setUpdatingStock(false);
+    }
   };
 
+  // ---- Delete Inventory Item ----------------------------------------------
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deletingItem) return;
+
+    setDeletingItem(true);
+    try {
+      const res = await fetch(`/api/inventory/${deleteTarget.inventory_id}`, {
+        method: 'DELETE',
+        headers: staffHeaders,
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.message || 'Failed to delete inventory item.', 'danger');
+        return;
+      }
+
+      showToast(data.message || `${deleteTarget.item_name} deleted from inventory.`);
+      setDeleteTarget(null);
+      await loadInventoryData();
+    } catch (err) {
+      console.error('Delete inventory error:', err);
+      showToast('Network error while deleting item.', 'danger');
+    } finally {
+      setDeletingItem(false);
+    }
+  };
+
+  // ---- Add Item Form Actions ----------------------------------------------
   const updateField = (field, value) => {
     setForm((prev) => {
       const next = { ...prev, [field]: value };
@@ -229,16 +454,6 @@ export default function InventoryDashboard({ user, onLogout }) {
       return next;
     });
     setErrors((prev) => ({ ...prev, [field]: '' }));
-  };
-
-  const handleQtyChange = (e) => {
-    // digits and a single decimal point only
-    let v = e.target.value.replace(/[^0-9.]/g, '');
-    const firstDot = v.indexOf('.');
-    if (firstDot !== -1) {
-      v = v.slice(0, firstDot + 1) + v.slice(firstDot + 1).replace(/\./g, '');
-    }
-    updateField('qty', v);
   };
 
   const resetForm = () => {
@@ -254,9 +469,8 @@ export default function InventoryDashboard({ user, onLogout }) {
     if (!form.qty) next.qty = 'Enter the initial stock.';
     else if (!Number.isFinite(qty) || qty <= 0) next.qty = 'Stock must be greater than 0.';
 
-    if (form.expiry) {
-      const today = new Date().toISOString().slice(0, 10);
-      if (form.expiry < today) next.expiry = 'Expiry date cannot be in the past.';
+    if (form.expiry && form.expiry < todayStr) {
+      next.expiry = 'Expiry date cannot be in the past.';
     }
 
     setErrors(next);
@@ -268,58 +482,42 @@ export default function InventoryDashboard({ user, onLogout }) {
     if (submitting || !validateForm()) return;
 
     setSubmitting(true);
-    const qty = Number(form.qty);
-    const threshold = qty * LOW_STOCK_RATIO;
-
     try {
-      // 1. Create the inventory record
-      const { data: created, error: invError } = await supabase
-        .from('tbl_Inventory')
-        .insert({
-          item_name: selectedMenuItem.item_name,
-          quantity: qty,
-          unit: form.unit || getUnit(selectedMenuItem),
-          expiration: form.expiry || null,
-          low_stock_threshold: threshold,
-          status: getStatus(qty, threshold),
-          last_updated_at: new Date().toISOString(),
-        })
-        .select()
-        .single();
+      const res = await fetch('/api/inventory', {
+        method: 'POST',
+        headers: staffHeaders,
+        body: JSON.stringify({
+          menuItemId: Number(form.menuItemId),
+          quantity: Number(form.qty),
+          unit: form.unit || 'pcs',
+          expiry: form.expiry || null,
+        }),
+      });
 
-      if (invError || !created) throw new Error(invError?.message || 'Failed to add item.');
-
-      // 2. Link the menu item to it (so orders deduct from this stock) and mark available
-      const { error: linkError } = await supabase
-        .from('tbl_MenuItem')
-        .update({ inventory_id: created.inventory_id, is_available: true })
-        .eq('menu_item_id', selectedMenuItem.menu_item_id);
-
-      if (linkError) {
-        // best-effort rollback so we don't leave an orphan inventory row
-        await supabase.from('tbl_Inventory').delete().eq('inventory_id', created.inventory_id);
-        throw new Error(linkError.message);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.message || 'Failed to add item.', 'danger');
+        return;
       }
 
-      // 3. Record the opening stock in history
-      const { error: txError } = await supabase.from('tbl_InventoryTransaction').insert({
-        inventory_id: created.inventory_id,
-        adjustment_type: INITIAL_STOCK_REASON,
-        quantity_change: qty,
-      });
-      if (txError) console.error('History insert failed:', txError);
-
-      showToast(`${selectedMenuItem.item_name} added to inventory.`);
+      showToast(`${selectedMenuItem?.item_name || 'Item'} added to inventory.`);
       resetForm();
-      await Promise.all([loadInventory(), loadHistory(), loadMenuItems()]);
+      await loadInventoryData();
       setActiveView('inventory');
     } catch (err) {
       console.error(err);
-      showToast(err.message || 'Something went wrong.', 'error');
+      showToast('Network error while adding item.', 'danger');
     } finally {
       setSubmitting(false);
     }
   };
+
+  const updateTargetCategory = updateTarget ? getItemCategory(updateTarget) : '';
+  const updateTargetThreshold = updateTarget ? Number(updateTarget.low_stock_threshold) || 0 : 0;
+  const updateTargetFullStock =
+    updateTargetThreshold > 0
+      ? Number((updateTargetThreshold / LOW_STOCK_RATIO).toFixed(2))
+      : Number(updateTarget?.quantity) || 0;
 
   return (
     <div className="fd-page inventory-page">
@@ -343,6 +541,12 @@ export default function InventoryDashboard({ user, onLogout }) {
         <symbol id="icon-ruler" viewBox="0 0 24 24"><rect x="2" y="8" width="20" height="8" rx="1.5" /><path d="M6 8v4M10 8v3M14 8v4M18 8v3" /></symbol>
         <symbol id="icon-hash" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14M10 4L8 20M16 4l-2 16" /></symbol>
         <symbol id="icon-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z" /><path d="M3 13l9 5 9-5" /></symbol>
+        <symbol id="icon-edit" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></symbol>
+        <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6" /></symbol>
+        <symbol id="icon-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M7 14l5 5 5-5" /></symbol>
+        <symbol id="icon-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M7 10l5-5 5 5" /></symbol>
+        <symbol id="icon-arrows-swap" viewBox="0 0 24 24"><path d="M7 7h11M15 4l3 3-3 3M17 17H6M9 14l-3 3 3 3" /></symbol>
+        <symbol id="icon-file" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6V3z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></symbol>
       </svg>
 
       {/* TOP BAR */}
@@ -481,21 +685,92 @@ export default function InventoryDashboard({ user, onLogout }) {
           </div>
 
           <div className="stat-grid stat-grid--4">
-            <div className="stat-card stat-card--filter" data-filter="all" role="button" tabIndex={0} aria-label="Show all items">
+            <div
+              className={`stat-card stat-card--filter ${statusFilter === 'all' ? 'is-active' : ''}`}
+              data-filter="all"
+              role="button"
+              tabIndex={0}
+              aria-pressed={statusFilter === 'all'}
+              aria-label="Show all items"
+              onClick={() => setStatusFilter('all')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setStatusFilter('all');
+                }
+              }}
+            >
               <span className="stat-icon"><svg className="icon"><use href="#icon-layers" /></svg></span>
-              <div><p className="stat-label">Total Items</p><p className="stat-number" id="stat-total">{inventory.length}</p></div>
+              <div>
+                <p className="stat-label">Total Items</p>
+                <p className="stat-number" id="stat-total">{stats.total}</p>
+              </div>
             </div>
-            <div className="stat-card stat-card--filter" data-filter="in" role="button" tabIndex={0} aria-label="Show items in stock">
+
+            <div
+              className={`stat-card stat-card--filter ${statusFilter === 'in' ? 'is-active' : ''}`}
+              data-filter="in"
+              role="button"
+              tabIndex={0}
+              aria-pressed={statusFilter === 'in'}
+              aria-label="Show items in stock"
+              onClick={() => setStatusFilter('in')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setStatusFilter('in');
+                }
+              }}
+            >
               <span className="stat-icon stat-icon--available"><svg className="icon"><use href="#icon-check" /></svg></span>
-              <div><p className="stat-label">In Stock</p><p className="stat-number" id="stat-in">{inventory.filter((i) => i.status === 'In Stock').length}</p></div>
+              <div>
+                <p className="stat-label">In Stock</p>
+                <p className="stat-number" id="stat-in">{stats.inCount}</p>
+              </div>
             </div>
-            <div className="stat-card stat-card--warning stat-card--filter" data-filter="low" role="button" tabIndex={0} aria-label="Show low stock items">
+
+            <div
+              className={`stat-card stat-card--warning stat-card--filter ${statusFilter === 'low' ? 'is-active' : ''}`}
+              data-filter="low"
+              role="button"
+              tabIndex={0}
+              aria-pressed={statusFilter === 'low'}
+              aria-label="Show low stock items"
+              onClick={() => setStatusFilter('low')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setStatusFilter('low');
+                }
+              }}
+            >
               <span className="stat-icon stat-icon--warning"><svg className="icon"><use href="#icon-alert" /></svg></span>
-              <div><p className="stat-label">Low Stock</p><p className="stat-number" id="stat-low">{inventory.filter((i) => i.status === 'Low Stock').length}</p></div>
+              <div>
+                <p className="stat-label">Low Stock</p>
+                <p className="stat-number" id="stat-low">{stats.lowCount}</p>
+              </div>
             </div>
-            <div className="stat-card stat-card--danger stat-card--filter" data-filter="out" role="button" tabIndex={0} aria-label="Show out of stock items">
+
+            <div
+              className={`stat-card stat-card--danger stat-card--filter ${statusFilter === 'out' ? 'is-active' : ''}`}
+              data-filter="out"
+              role="button"
+              tabIndex={0}
+              aria-pressed={statusFilter === 'out'}
+              aria-label="Show out of stock items"
+              onClick={() => setStatusFilter('out')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setStatusFilter('out');
+                }
+              }}
+            >
               <span className="stat-icon stat-icon--danger"><svg className="icon"><use href="#icon-x-circle" /></svg></span>
-              <div><p className="stat-label">Out of Stock</p><p className="stat-number" id="stat-out">{inventory.filter((i) => i.status === 'Out of Stock').length}</p></div>
+              <div>
+                <p className="stat-label">Out of Stock</p>
+                <p className="stat-number" id="stat-out">{stats.outCount}</p>
+              </div>
             </div>
           </div>
 
@@ -503,20 +778,36 @@ export default function InventoryDashboard({ user, onLogout }) {
             <div className="toolbar">
               <div className="search">
                 <svg className="icon"><use href="#icon-search" /></svg>
-                <input className="input" type="search" id="inv-search" placeholder="Search item or category" autoComplete="off" aria-label="Search inventory" />
+                <input
+                  className="input"
+                  type="search"
+                  id="inv-search"
+                  placeholder="Search item or category"
+                  autoComplete="off"
+                  aria-label="Search inventory"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
               </div>
-              <select className="select" id="inv-category" aria-label="Filter by category" defaultValue="all">
+              <select
+                className="select"
+                id="inv-category"
+                aria-label="Filter by category"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+              >
                 <option value="all">All Categories</option>
-                <option>Meat</option>
-                <option>Seafood</option>
-                <option>Vegetables</option>
-                <option>Side Dishes</option>
-                <option>Sauces &amp; Condiments</option>
-                <option>Rice &amp; Noodles</option>
-                <option>Beverages</option>
-                <option>Supplies</option>
+                {categoryOptions.map((cat) => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
               </select>
-              <select className="select" id="inv-status" aria-label="Filter by status" defaultValue="all">
+              <select
+                className="select"
+                id="inv-status"
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
                 <option value="all">All Status</option>
                 <option value="in">In Stock</option>
                 <option value="low">Low Stock</option>
@@ -539,36 +830,136 @@ export default function InventoryDashboard({ user, onLogout }) {
                   </tr>
                 </thead>
                 <tbody id="inv-body">
-                  {inventory.map((item) => (
-                    <tr key={item.inventory_id}>
-                      <td>{item.item_name}</td>
-                      <td>{getCategory(menuByInventoryId.get(item.inventory_id)) || '-'}</td>
-                      <td>
-                        {item.quantity} {item.unit}
-                      </td>
-                      <td>{item.expiration || '-'}</td>
-                      <td>{item.status}</td>
-                      <td>
-                        {item.last_updated_at
-                          ? new Date(item.last_updated_at).toLocaleString()
-                          : '-'}
-                      </td>
-                      <td>
-                        <button
-                          className="button button--primary"
-                          onClick={() => handleAddStock(item, 10 /* temporary test amount */)}
-                        >
-                          Add Stock
-                        </button>
+                  {loading && inventory.length === 0 ? (
+                    <tr className="table-empty">
+                      <td colSpan={7}>
+                        <div className="empty-state">Loading inventory...</div>
                       </td>
                     </tr>
-                  ))}
+                  ) : filteredInventory.length === 0 ? (
+                    <tr className="table-empty">
+                      <td colSpan={7}>
+                        <div className="empty-state">
+                          No inventory items match the current filter.
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredInventory.map((item) => {
+                      const category = getItemCategory(item);
+                      const qty = Number(item.quantity) || 0;
+                      const threshold = Number(item.low_stock_threshold) || 0;
+                      const fullStock =
+                        threshold > 0
+                          ? Number((threshold / LOW_STOCK_RATIO).toFixed(2))
+                          : Math.max(qty, 1);
+                      const pct = Math.max(0, Math.min(100, (qty / fullStock) * 100));
+                      const status = getStatus(qty, threshold);
+                      const statusKey = getStatusKey(status);
+                      const expiryBadge = getExpiryBadge(item.expiration, todayStr);
+                      const unit = item.unit || 'pcs';
+
+                      return (
+                        <tr key={item.inventory_id}>
+                          <td className="cell-name" data-label="Item">
+                            {item.item_name}
+                          </td>
+                          <td data-label="Category">
+                            <span className="chip">{category}</span>
+                          </td>
+                          <td data-label="Current Stock">
+                            <div className="stock-cell">
+                              <span className="stock-qty">
+                                {formatNum(qty)} <small>{unit}</small>
+                              </span>
+                              <div className={`stock-bar stock-bar--${statusKey}`}>
+                                <span style={{ width: `${pct}%` }} />
+                              </div>
+                              <span className="cell-note">
+                                Low at {formatNum(threshold)} {unit} (25% of {formatNum(fullStock)})
+                              </span>
+                            </div>
+                          </td>
+                          <td data-label="Expiry Date">
+                            {item.expiration ? (
+                              <div className="expiry-cell">
+                                <span className="cell-date">{formatDateShort(item.expiration)}</span>
+                                {expiryBadge && (
+                                  <span
+                                    className={`status-badge expiry-tag ${
+                                      expiryBadge.tone === 'danger'
+                                        ? 'status-badge--expired'
+                                        : 'status-badge--warning'
+                                    }`}
+                                  >
+                                    {expiryBadge.label}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="cell-muted">No expiry</span>
+                            )}
+                          </td>
+                          <td data-label="Status">
+                            <span
+                              className={`status-badge ${
+                                statusKey === 'out'
+                                  ? 'status-badge--expired'
+                                  : statusKey === 'low'
+                                    ? 'status-badge--warning'
+                                    : 'status-badge--available'
+                              }`}
+                            >
+                              {status}
+                            </span>
+                          </td>
+                          <td data-label="Last Updated">
+                            {item.last_updated_at ? (
+                              <>
+                                <span className="cell-date">{formatDateShort(item.last_updated_at)}</span>
+                                <span className="cell-time">{formatTimeShort(item.last_updated_at)}</span>
+                              </>
+                            ) : (
+                              <span className="cell-muted">—</span>
+                            )}
+                          </td>
+                          <td className="cell-actions" data-label="Actions">
+                            <div className="action-group">
+                              <button
+                                type="button"
+                                className="button button--primary button--small"
+                                onClick={() => openUpdateModal(item)}
+                              >
+                                <svg className="icon"><use href="#icon-edit" /></svg>
+                                Update stock
+                              </button>
+                              <button
+                                type="button"
+                                className="button button--danger button--small"
+                                onClick={() => setDeleteTarget(item)}
+                              >
+                                <svg className="icon"><use href="#icon-trash" /></svg>
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
             <div className="table-foot">
-              <span className="pill" id="inv-count-pill">{inventory.length} items</span>
-              <span className="table-note"><svg className="icon"><use href="#icon-info" /></svg>Low stock means 25% or less of the full stock level is left.</span>
+              <span className="pill" id="inv-count-pill">
+                {filteredInventory.length === inventory.length
+                  ? `${inventory.length} ${inventory.length === 1 ? 'item' : 'items'}`
+                  : `${filteredInventory.length} of ${inventory.length} items`}
+              </span>
+              <span className="table-note">
+                <svg className="icon"><use href="#icon-info" /></svg>
+                Low stock means 25% or less of the full stock level is left.
+              </span>
             </div>
           </section>
         </div>
@@ -668,7 +1059,7 @@ export default function InventoryDashboard({ user, onLogout }) {
                         placeholder="e.g. 50"
                         aria-invalid={Boolean(errors.qty)}
                         value={form.qty}
-                        onChange={handleQtyChange}
+                        onChange={(e) => updateField('qty', sanitizeDecimalInput(e.target.value))}
                       />
                     </div>
                     <p className="field-hint">Full stock level. Low-stock alert triggers at 25% or less.</p>
@@ -738,44 +1129,337 @@ export default function InventoryDashboard({ user, onLogout }) {
                   </tr>
                 </thead>
                 <tbody id="history-body">
-                  {historyRows.length === 0 && (
-                    <tr>
-                      <td colSpan={5}>No stock changes recorded yet.</td>
+                  {historyRows.length === 0 ? (
+                    <tr className="table-empty">
+                      <td colSpan={5}>
+                        <div className="empty-state">No stock changes recorded yet.</div>
+                      </td>
                     </tr>
+                  ) : (
+                    historyRows.map((record) => {
+                      const delta = Number(record.quantity_change);
+                      return (
+                        <tr key={record.inv_transaction_id}>
+                          <td data-label="Date & Time">
+                            {record.created_at ? (
+                              <>
+                                <span className="cell-date">{formatDateShort(record.created_at)}</span>
+                                <span className="cell-time">{formatTimeShort(record.created_at)}</span>
+                              </>
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                          <td className="cell-name" data-label="Item">{record.itemName}</td>
+                          <td data-label="Change">
+                            <span
+                              className={`change ${
+                                delta > 0 ? 'change--up' : delta < 0 ? 'change--down' : 'change--none'
+                              }`}
+                            >
+                              {delta > 0 ? `+${formatNum(delta)}` : formatNum(delta)}
+                            </span>
+                          </td>
+                          <td data-label="New Stock">
+                            {record.newStock !== null
+                              ? `${formatNum(record.newStock)} ${record.unit}`.trim()
+                              : '-'}
+                          </td>
+                          <td data-label="Reason">{record.adjustment_type}</td>
+                        </tr>
+                      );
+                    })
                   )}
-                  {historyRows.map((record) => (
-                    <tr key={record.inv_transaction_id}>
-                      <td>
-                        {record.created_at
-                          ? new Date(record.created_at).toLocaleString()
-                          : '-'}
-                      </td>
-                      <td>{record.itemName}</td>
-                      <td>
-                        <strong>
-                          {Number(record.quantity_change) > 0
-                            ? `+${record.quantity_change}`
-                            : record.quantity_change}
-                        </strong>
-                      </td>
-                      <td>
-                        {record.newStock !== null
-                          ? `${record.newStock} ${record.unit}`.trim()
-                          : '-'}
-                      </td>
-                      <td>{record.adjustment_type}</td>
-                    </tr>
-                  ))}
                 </tbody>
               </table>
             </div>
             <div className="table-foot">
               <span className="pill" id="history-count-pill">{history.length} records</span>
-              <span className="table-note"><svg className="icon"><use href="#icon-info" /></svg>Showing the latest {HISTORY_LIMIT} changes.</span>
+              <span className="table-note">
+                <svg className="icon"><use href="#icon-info" /></svg>
+                Showing the latest {HISTORY_LIMIT} changes.
+              </span>
             </div>
           </section>
         </div>
       </main>
+
+      {/* UPDATE STOCK POP-UP MODAL (Stock in / Stock out / Set count) */}
+      {updateTarget && (
+        <div
+          className="modal-overlay"
+          id="modal-overlay-update"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !updatingStock) {
+              setUpdateTarget(null);
+            }
+          }}
+        >
+          <section
+            className="modal modal--update-stock"
+            id="modal-update-stock"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="update-stock-title"
+          >
+            <div className="modal-bar">
+              <svg className="icon"><use href="#icon-box" /></svg>
+              <span id="update-stock-title">Update Stock</span>
+              <button
+                type="button"
+                className="modal-x"
+                aria-label="Close"
+                disabled={updatingStock}
+                onClick={() => setUpdateTarget(null)}
+              >
+                <svg className="icon"><use href="#icon-close" /></svg>
+              </button>
+            </div>
+
+            <form className="modal-body modal-body--form" noValidate onSubmit={handleConfirmUpdateStock}>
+              {/* Item Summary */}
+              <div className="item-summary">
+                <span className="item-summary-icon">
+                  <svg className="icon"><use href="#icon-box" /></svg>
+                </span>
+                <div className="item-summary-main">
+                  <p className="item-summary-name">{updateTarget.item_name}</p>
+                  <p className="item-summary-sub">
+                    {updateTargetCategory} · Low-stock level {formatNum(updateTargetThreshold)}{' '}
+                    {updateTarget.unit || 'pcs'} (25% of {formatNum(updateTargetFullStock)})
+                  </p>
+                </div>
+                <div className="item-summary-stock">
+                  <p className="item-summary-label">Current Stock</p>
+                  <p className="item-summary-qty">
+                    {formatNum(updateTarget.quantity)} {updateTarget.unit || 'pcs'}
+                  </p>
+                </div>
+              </div>
+
+              {/* 3-Option Segmented Mode Switcher */}
+              <div className="segmented" role="tablist" aria-label="Stock adjustment type">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={updateForm.mode === 'in'}
+                  className={`segmented-btn ${updateForm.mode === 'in' ? 'is-active' : ''}`}
+                  onClick={() => handleUpdateModeChange('in')}
+                >
+                  <svg className="icon"><use href="#icon-arrow-down" /></svg>
+                  Stock in
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={updateForm.mode === 'out'}
+                  className={`segmented-btn ${updateForm.mode === 'out' ? 'is-active' : ''}`}
+                  onClick={() => handleUpdateModeChange('out')}
+                >
+                  <svg className="icon"><use href="#icon-arrow-up" /></svg>
+                  Stock out
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={updateForm.mode === 'set'}
+                  className={`segmented-btn ${updateForm.mode === 'set' ? 'is-active' : ''}`}
+                  onClick={() => handleUpdateModeChange('set')}
+                >
+                  <svg className="icon"><use href="#icon-arrows-swap" /></svg>
+                  Set count
+                </button>
+              </div>
+
+              {/* Quantity Input */}
+              <div className="field">
+                <label htmlFor="update-qty">
+                  {updateForm.mode === 'in'
+                    ? 'Quantity to Add'
+                    : updateForm.mode === 'out'
+                      ? 'Quantity to Remove'
+                      : 'New Stock Count'}
+                </label>
+                <div className="input-wrap">
+                  <svg className="icon input-icon"><use href="#icon-hash" /></svg>
+                  <input
+                    className="input has-icon"
+                    type="text"
+                    id="update-qty"
+                    inputMode="decimal"
+                    maxLength={9}
+                    placeholder="0"
+                    autoFocus
+                    disabled={updatingStock}
+                    value={updateForm.qty}
+                    onChange={(e) => {
+                      setUpdateForm((prev) => ({
+                        ...prev,
+                        qty: sanitizeDecimalInput(e.target.value),
+                      }));
+                      if (updateError) setUpdateError('');
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Reason Select & Optional Note */}
+              <div className="field">
+                <label htmlFor="update-reason">Reason</label>
+                <div className="input-wrap">
+                  <svg className="icon input-icon"><use href="#icon-file" /></svg>
+                  <select
+                    className="select has-icon"
+                    id="update-reason"
+                    disabled={updatingStock}
+                    value={updateForm.reason}
+                    onChange={(e) => {
+                      setUpdateForm((prev) => ({ ...prev, reason: e.target.value }));
+                      if (updateError) setUpdateError('');
+                    }}
+                  >
+                    <option value="">Select Reason</option>
+                    {REASON_OPTIONS[updateForm.mode].map((reason) => (
+                      <option key={reason} value={reason}>
+                        {reason}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="input-wrap" style={{ marginTop: '6px' }}>
+                  <svg className="icon input-icon"><use href="#icon-edit" /></svg>
+                  <input
+                    className="input has-icon"
+                    type="text"
+                    id="update-note"
+                    maxLength={120}
+                    placeholder={
+                      updateForm.reason === 'Other'
+                        ? 'Enter reason details (required)'
+                        : 'e.g. Delivery from supplier, invoice no. 1042'
+                    }
+                    disabled={updatingStock}
+                    value={updateForm.note}
+                    onChange={(e) => {
+                      setUpdateForm((prev) => ({ ...prev, note: e.target.value }));
+                      if (updateError) setUpdateError('');
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Live New Stock Preview */}
+              <div
+                className={`adj-preview ${
+                  updateForm.qty !== '' && !updatePreview.valid ? 'is-invalid' : ''
+                }`}
+              >
+                <span className="adj-preview-label">
+                  <svg className="icon"><use href="#icon-layers" /></svg>
+                  New stock
+                </span>
+                <strong>
+                  {updateForm.qty === ''
+                    ? '-'
+                    : updatePreview.valid
+                      ? `${formatNum(updatePreview.value)} ${updateTarget.unit || 'pcs'}`
+                      : updatePreview.invalidMessage || 'Invalid'}
+                </strong>
+              </div>
+
+              {updateError && (
+                <p className="field-error" role="alert" style={{ margin: 0 }}>
+                  {updateError}
+                </p>
+              )}
+
+              <div className="modal-buttons">
+                <button
+                  type="button"
+                  className="button button--outline"
+                  disabled={updatingStock}
+                  onClick={() => setUpdateTarget(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="button button--primary"
+                  disabled={updatingStock || (updateForm.qty !== '' && !updatePreview.valid)}
+                >
+                  <svg className="icon"><use href="#icon-check" /></svg>
+                  {updatingStock ? 'Saving...' : 'Confirm'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {/* DELETE INVENTORY ITEM CONFIRMATION MODAL */}
+      {deleteTarget && (
+        <div
+          className="modal-overlay"
+          id="modal-overlay-delete-inv"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deletingItem) {
+              setDeleteTarget(null);
+            }
+          }}
+        >
+          <section
+            className="modal"
+            id="modal-delete-inv"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-inv-title"
+          >
+            <div className="modal-bar modal-bar--danger">
+              <svg className="icon"><use href="#icon-trash" /></svg>
+              <span>Delete Inventory Item</span>
+              <button
+                type="button"
+                className="modal-x"
+                aria-label="Close"
+                disabled={deletingItem}
+                onClick={() => setDeleteTarget(null)}
+              >
+                <svg className="icon"><use href="#icon-close" /></svg>
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="modal-badge modal-badge--danger">
+                <svg className="icon"><use href="#icon-trash" /></svg>
+              </div>
+              <h2 className="modal-title" id="delete-inv-title">
+                Delete {deleteTarget.item_name}?
+              </h2>
+              <p className="modal-text">
+                This will remove <strong>{deleteTarget.item_name}</strong> from inventory tracking and mark its linked menu item as unavailable until added again.
+              </p>
+              <div className="modal-buttons">
+                <button
+                  type="button"
+                  className="button button--outline"
+                  disabled={deletingItem}
+                  onClick={() => setDeleteTarget(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="button button--danger"
+                  disabled={deletingItem}
+                  onClick={handleConfirmDelete}
+                >
+                  {deletingItem ? 'Deleting...' : 'Delete'}
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* LOGOUT MODAL */}
       <div className="modal-overlay" id="modal-overlay" hidden={!logoutModalOpen}>
@@ -812,7 +1496,7 @@ export default function InventoryDashboard({ user, onLogout }) {
       <div className="toast-stack" id="toast-stack" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast toast--${t.type}`} role="status">
-            {t.message}
+            <span className="toast-text">{t.message}</span>
           </div>
         ))}
       </div>
