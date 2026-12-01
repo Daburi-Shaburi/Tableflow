@@ -1,62 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import '../../style/frontdesk.css';
 import '../../style/admin.css';
 import '../../style/admin-responsive.css';
 import StaffAccountsView from '../../StaffSystem/Shared/StaffAccountsView.jsx';
 import { useStaffHeader } from '../Shared/useStaffHeader.js';
-
-const INITIAL_REG_FORM = {
-  firstName: '',
-  middleName: '',
-  lastName: '',
-  birthday: '',
-  age: '',
-  address: '',
-  email: '',
-  mobile: '',
-  role: '',
-  username: '',
-  password: '',
-};
-
-function calculateAge(birthdayStr) {
-  if (!birthdayStr) return '';
-  const birth = new Date(`${birthdayStr}T00:00:00`);
-  if (Number.isNaN(birth.getTime())) return '';
-
-  const today = new Date();
-  let age = today.getFullYear() - birth.getFullYear();
-  const monthDiff = today.getMonth() - birth.getMonth();
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
-    age -= 1;
-  }
-  return age >= 0 ? String(age) : '';
-}
-
-function getFullName(acc) {
-  if (acc.full_name) return acc.full_name;
-  return (
-    [acc.first_name, acc.middle_name, acc.last_name].filter(Boolean).join(' ') ||
-    '—'
-  );
-}
-
-function getMobileNumber(acc) {
-  return (
-    acc.mobile_number ||
-    acc.contact_number ||
-    acc.phone_number ||
-    acc.mobile ||
-    acc.phone ||
-    '—'
-  );
-}
-
-function getEmail(acc) {
-  return acc.email || acc.email_address || '—';
-}
 
 export default function AdminDashboard({ user, onLogout }) {
   const actorRole = String(user?.role || '').trim();
@@ -66,46 +15,6 @@ export default function AdminDashboard({ user, onLogout }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const { currentTime, firstName: headerFirstName } = useStaffHeader(user, 'Admin');
-  const [accounts, setAccounts] = useState([]);
-  const [loadingAccounts, setLoadingAccounts] = useState(true);
-  const [accountsError, setAccountsError] = useState('');
-  const [roleFilter, setRoleFilter] = useState('all');
-
-  // Registration form state
-  const [regForm, setRegForm] = useState(INITIAL_REG_FORM);
-  const [showPassword, setShowPassword] = useState(false);
-  const [regError, setRegError] = useState('');
-  const [regSuccess, setRegSuccess] = useState('');
-  const [submittingReg, setSubmittingReg] = useState(false);
-
-  async function fetchAccountsList({ showSpinner = true } = {}) {
-    if (showSpinner) {
-      setLoadingAccounts(true);
-    }
-    setAccountsError('');
-    try {
-      const res = await fetch('/api/admin/accounts', { cache: 'no-store' });
-      const data = await res.json();
-
-      if (!res.ok) {
-        setAccountsError(data.message || 'Failed to load staff accounts.');
-        setAccounts([]);
-        return;
-      }
-
-      setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
-    } catch {
-      setAccountsError('Unable to reach server for staff accounts.');
-    } finally {
-      if (showSpinner) {
-        setLoadingAccounts(false);
-      }
-    }
-  }
-
-  useEffect(() => {
-    fetchAccountsList({ showSpinner: true });
-  }, []);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -118,94 +27,10 @@ export default function AdminDashboard({ user, onLogout }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [drawerOpen]);
 
-  const filteredAccounts = useMemo(() => {
-    if (roleFilter === 'all') return accounts;
-    return accounts.filter(
-      (acc) =>
-        String(acc.role || '').trim().toLowerCase() === roleFilter.toLowerCase()
-    );
-  }, [accounts, roleFilter]);
-
   const handleLogoutClick = () => {
     setDrawerOpen(false);
     onLogout?.();
   };
-
-  function handleRegFieldChange(field, value) {
-    setRegError('');
-    setRegSuccess('');
-    setRegForm((prev) => {
-      const updated = { ...prev, [field]: value };
-      if (field === 'birthday') {
-        updated.age = calculateAge(value);
-      }
-      return updated;
-    });
-  }
-
-  function handleCancelRegister() {
-    setRegError('');
-    setShowPassword(false);
-    setRegForm(INITIAL_REG_FORM);
-    setActiveView('staff');
-  }
-
-  async function handleRegisterSubmit(e) {
-    e.preventDefault();
-    setRegError('');
-    setRegSuccess('');
-
-    const firstName = regForm.firstName.trim();
-    const lastName = regForm.lastName.trim();
-    const role = regForm.role.trim();
-    const username = regForm.username.trim();
-    const password = regForm.password;
-
-    if (!firstName || !lastName || !role || !username || !password) {
-      setRegError(
-        'Please complete First Name, Last Name, Role, Username, and Password.'
-      );
-      return;
-    }
-
-    setSubmittingReg(true);
-    try {
-      const res = await fetch('/api/admin/accounts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          firstName,
-          middleName: regForm.middleName.trim(),
-          lastName,
-          birthday: regForm.birthday,
-          age: regForm.age,
-          address: regForm.address.trim(),
-          email: regForm.email.trim(),
-          mobile: regForm.mobile.trim(),
-          role,
-          username,
-          password,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        setRegError(data.message || 'Unable to register employee account.');
-        return;
-      }
-
-      setRegForm(INITIAL_REG_FORM);
-      setShowPassword(false);
-      setRegSuccess(data.message || 'Staff account created successfully.');
-      await fetchAccountsList({ showSpinner: false });
-      setActiveView('staff');
-    } catch {
-      setRegError('Network error while creating employee account.');
-    } finally {
-      setSubmittingReg(false);
-    }
-  }
 
   return (
     <div className="fd-page admin-page">
@@ -400,8 +225,6 @@ export default function AdminDashboard({ user, onLogout }) {
                 activeView === 'register' ? 'drawer-item--active' : ''
               }`}
               onClick={() => {
-                setRegError('');
-                setRegSuccess('');
                 setActiveView('register');
                 setDrawerOpen(false);
               }}
@@ -431,7 +254,6 @@ export default function AdminDashboard({ user, onLogout }) {
       </nav>
 
       <main className="content">
-        {/* MANAGE STAFF ACCOUNTS VIEW */}
         <StaffAccountsView
           user={user}
           isVisible={activeView === 'staff' || activeView === 'register'}

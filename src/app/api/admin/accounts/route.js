@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
+import bcrypt from 'bcryptjs';
 import { createServerSupabase } from '../../../../lib/supabase/server';
+import { createTableManagementContext, TableAccessError } from '../../../../lib/tableside';
 
 const CREATABLE_ROLES = ['Front Desk', 'Waiter', 'Cashier', 'Inventory Staff'];
 
@@ -17,8 +19,12 @@ function calculateAgeFromBirthday(birthdayStr) {
   return age;
 }
 
-export async function GET() {
+export async function GET(request) {
   try {
+    const { roleGuard } = createTableManagementContext();
+    const actor = await roleGuard.authenticateRequest(request);
+    roleGuard.assertCanManageAccounts(actor);
+
     const supabase = await createServerSupabase();
 
     const { data: accounts, error } = await supabase
@@ -64,6 +70,12 @@ export async function GET() {
 
     return NextResponse.json({ accounts: enriched });
   } catch (err) {
+    if (err instanceof TableAccessError) {
+      return NextResponse.json(
+        { message: err.message },
+        { status: err.getStatusCode() }
+      );
+    }
     console.error('GET /api/admin/accounts unexpected error:', err);
     return NextResponse.json(
       { message: 'Unable to fetch staff accounts.' },
@@ -74,6 +86,10 @@ export async function GET() {
 
 export async function POST(request) {
   try {
+    const { roleGuard } = createTableManagementContext();
+    const actor = await roleGuard.authenticateRequest(request);
+    roleGuard.assertCanManageAccounts(actor);
+
     const body = await request.json();
 
     const firstName = String(body.firstName || '').trim();
@@ -132,11 +148,11 @@ export async function POST(request) {
 
     const supabase = await createServerSupabase();
 
-    // Check if username already exists
+    // Case-insensitive username uniqueness check matching login lookup
     const { data: existingUser, error: lookupError } = await supabase
       .from('tbl_UserCredentials')
       .select('user_id')
-      .eq('username', username)
+      .ilike('username', username)
       .maybeSingle();
 
     if (lookupError) {
@@ -154,12 +170,14 @@ export async function POST(request) {
       );
     }
 
-    // Hash password via pgcrypto crypt() in Postgres (or insert into tbl_UserCredentials)
+    // Always store bcrypt hash so login (bcrypt.compare) works immediately and no plaintext is persisted
+    const passwordHash = await bcrypt.hash(password, 10);
+
     const { data: createdCred, error: credInsertError } = await supabase
       .from('tbl_UserCredentials')
       .insert({
         username,
-        password_hash: password, // Replace with your DB trigger or bcrypt/pgcrypto hash if needed
+        password_hash: passwordHash,
         is_active: true,
       })
       .select('user_id')
@@ -194,7 +212,6 @@ export async function POST(request) {
 
     if (detailInsertError) {
       console.error('POST /api/admin/accounts detail insert error:', detailInsertError);
-      // Roll back credential row if profile insert fails
       await supabase
         .from('tbl_UserCredentials')
         .delete()
@@ -214,6 +231,12 @@ export async function POST(request) {
       { status: 201 }
     );
   } catch (err) {
+    if (err instanceof TableAccessError) {
+      return NextResponse.json(
+        { message: err.message },
+        { status: err.getStatusCode() }
+      );
+    }
     console.error('POST /api/admin/accounts unexpected error:', err);
     return NextResponse.json(
       { message: 'Unable to create employee account.' },

@@ -419,6 +419,15 @@
   background: #a22b21;
   transform: translateY(-1px);
 }
+.owner-page .action-btn--reactivate {
+  width: 38px;
+  padding: 0;
+  background: #16a34a;
+}
+.owner-page .action-btn--reactivate:hover:not(:disabled) {
+  background: #15803d;
+  transform: translateY(-1px);
+}
 .owner-page .action-btn:disabled {
   opacity: 0.42;
   cursor: not-allowed;

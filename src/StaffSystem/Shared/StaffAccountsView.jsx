@@ -100,21 +100,31 @@ export default function StaffAccountsView({
   const [submittingReg, setSubmittingReg] = useState(false);
 
   const [editingAccount, setEditingAccount] = useState(null);
-  const [deactivatingAccount, setDeactivatingAccount] = useState(null);
-  const [deactivatePassword, setDeactivatePassword] = useState('');
-  const [showDeactivatePassword, setShowDeactivatePassword] = useState(false);
-  const [deactivateError, setDeactivateError] = useState('');
-  const [savingDeactivate, setSavingDeactivate] = useState(false);
+  const [statusAccount, setStatusAccount] = useState(null); // { account, action: 'deactivate' | 'reactivate' }
+  const [statusPassword, setStatusPassword] = useState('');
+  const [showStatusPassword, setShowStatusPassword] = useState(false);
+  const [statusError, setStatusError] = useState('');
+  const [savingStatus, setSavingStatus] = useState(false);
   const [editForm, setEditForm] = useState(INITIAL_EDIT_FORM);
   const [showEditPassword, setShowEditPassword] = useState(false);
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
+  const authToken = user?.authToken;
+  const authHeaders = useMemo(() => {
+    const h = {};
+    if (authToken) h['Authorization'] = `Bearer ${authToken}`;
+    return h;
+  }, [authToken]);
+
   async function fetchAccountsList({ showSpinner = true } = {}) {
     if (showSpinner) setLoadingAccounts(true);
     setAccountsError('');
     try {
-      const res = await fetch('/api/admin/accounts', { cache: 'no-store' });
+      const res = await fetch('/api/admin/accounts', {
+        headers: authHeaders,
+        cache: 'no-store',
+      });
       const data = await res.json();
 
       if (!res.ok) {
@@ -132,26 +142,50 @@ export default function StaffAccountsView({
   }
 
   useEffect(() => {
-    if (isVisible) {
-      fetchAccountsList({ showSpinner: true });
+    if (!isVisible) return;
+    let ignore = false;
+    async function init() {
+      try {
+        const res = await fetch('/api/admin/accounts', {
+          headers: authHeaders,
+          cache: 'no-store',
+        });
+        const data = await res.json();
+        if (ignore) return;
+        if (!res.ok) {
+          setAccountsError(data.message || 'Failed to load staff accounts.');
+          setAccounts([]);
+          return;
+        }
+        setAccountsError('');
+        setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
+      } catch {
+        if (!ignore) setAccountsError('Unable to reach server for staff accounts.');
+      } finally {
+        if (!ignore) setLoadingAccounts(false);
+      }
     }
-  }, [isVisible]);
+    init();
+    return () => {
+      ignore = true;
+    };
+  }, [isVisible, authHeaders]);
 
   useEffect(() => {
-    if (!editingAccount && !deactivatingAccount) return;
+    if (!editingAccount && !statusAccount) return;
     function handleKeyDown(e) {
       if (e.key === 'Escape') {
         if (editingAccount && !savingEdit) {
           setEditingAccount(null);
         }
-        if (deactivatingAccount && !savingDeactivate) {
-          setDeactivatingAccount(null);
+        if (statusAccount && !savingStatus) {
+          setStatusAccount(null);
         }
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [editingAccount, deactivatingAccount, savingEdit, savingDeactivate]);
+  }, [editingAccount, statusAccount, savingEdit, savingStatus]);
 
   const filteredAccounts = useMemo(() => {
   const base =
@@ -277,7 +311,7 @@ export default function StaffAccountsView({
     try {
       const res = await fetch('/api/admin/accounts', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
           firstName,
           middleName: regForm.middleName.trim(),
@@ -352,10 +386,8 @@ export default function StaffAccountsView({
     try {
       const res = await fetch(`/api/admin/accounts/${targetId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
-          actorUserId: user?.user_id ?? user?.id,
-          actorRole,
           actorPassword: editForm.actorPassword,
           role: editForm.role,
         }),
@@ -386,35 +418,36 @@ export default function StaffAccountsView({
     }
   }
 
-  function openDeactivateModal(acc) {
-    setDeactivateError('');
-    setDeactivatePassword('');
-    setShowDeactivatePassword(false);
-    setDeactivatingAccount(acc);
+  function openStatusModal(acc, action) {
+    setStatusError('');
+    setStatusPassword('');
+    setShowStatusPassword(false);
+    setStatusAccount({ account: acc, action });
   }
 
-  async function handleDeactivateSubmit(e) {
+  async function handleStatusSubmit(e) {
     e.preventDefault();
-    if (!deactivatingAccount) return;
-    setDeactivateError('');
+    if (!statusAccount) return;
+    const { account, action } = statusAccount;
+    setStatusError('');
 
-    if (!deactivatePassword) {
-      setDeactivateError('Please enter your current password to deactivate this account.');
+    if (!statusPassword) {
+      setStatusError(
+        `Please enter your current password to ${action === 'reactivate' ? 'reactivate' : 'deactivate'} this account.`
+      );
       return;
     }
 
-    const targetId = deactivatingAccount.user_id ?? deactivatingAccount.staff_id;
-    setSavingDeactivate(true);
+    const targetId = account.user_id ?? account.staff_id;
+    setSavingStatus(true);
 
     try {
       const res = await fetch(`/api/admin/accounts/${targetId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
-          actorUserId: user?.user_id ?? user?.id,
-          actorRole,
-          actorPassword: deactivatePassword,
-          action: 'deactivate',
+          actorPassword: statusPassword,
+          action,
         }),
       });
 
@@ -427,20 +460,25 @@ export default function StaffAccountsView({
       }
 
       if (!res.ok) {
-        setDeactivateError(
-          data.message || `Failed to deactivate account (HTTP ${res.status}).`
+        setStatusError(
+          data.message || `Failed to ${action} account (HTTP ${res.status}).`
         );
         return;
       }
 
-      setDeactivatingAccount(null);
-      setDeactivatePassword('');
-      setRegSuccess(data.message || 'Account deactivated successfully.');
+      setStatusAccount(null);
+      setStatusPassword('');
+      setRegSuccess(
+        data.message ||
+          (action === 'reactivate'
+            ? 'Account reactivated successfully.'
+            : 'Account deactivated successfully.')
+      );
       await fetchAccountsList({ showSpinner: false });
     } catch {
-      setDeactivateError('Network error while deactivating account.');
+      setStatusError(`Network error while updating account status.`);
     } finally {
-      setSavingDeactivate(false);
+      setSavingStatus(false);
     }
   }
 
@@ -561,7 +599,17 @@ export default function StaffAccountsView({
                           <button
                             type="button"
                             className="button button--primary button--small"
-                            title="Edit staff role"
+                            disabled={
+                              acc.is_active === false ||
+                              Number(acc.user_id) === Number(user?.user_id ?? user?.id)
+                            }
+                            title={
+                              acc.is_active === false
+                                ? 'Reactivate account before editing role'
+                                : Number(acc.user_id) === Number(user?.user_id ?? user?.id)
+                                  ? 'You cannot change your own role'
+                                  : 'Edit staff role'
+                            }
                             aria-label={`Edit role for ${getFullName(acc)}`}
                             onClick={() => openEditModal(acc)}
                           >
@@ -570,18 +618,38 @@ export default function StaffAccountsView({
                             </svg>
                             Edit
                           </button>
-                          <button
-                            type="button"
-                            className="button button--danger button--small"
-                            title="Deactivate account"
-                            aria-label={`Deactivate ${getFullName(acc)}`}
-                            onClick={() => openDeactivateModal(acc)}
-                          >
-                            <svg className="icon">
-                              <use href="#icon-trash" />
-                            </svg>
-                            Delete
-                          </button>
+                          {acc.is_active === false ? (
+                            <button
+                              type="button"
+                              className="button button--outline button--small"
+                              title="Reactivate account"
+                              aria-label={`Reactivate ${getFullName(acc)}`}
+                              onClick={() => openStatusModal(acc, 'reactivate')}
+                            >
+                              <svg className="icon">
+                                <use href="#icon-check" />
+                              </svg>
+                              Reactivate
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="button button--danger button--small"
+                              disabled={Number(acc.user_id) === Number(user?.user_id ?? user?.id)}
+                              title={
+                                Number(acc.user_id) === Number(user?.user_id ?? user?.id)
+                                  ? 'You cannot deactivate your own account'
+                                  : 'Deactivate account'
+                              }
+                              aria-label={`Deactivate ${getFullName(acc)}`}
+                              onClick={() => openStatusModal(acc, 'deactivate')}
+                            >
+                              <svg className="icon">
+                                <use href="#icon-trash" />
+                              </svg>
+                              Delete
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1161,14 +1229,14 @@ export default function StaffAccountsView({
         </div>
       )}
 
-      {/* DEACTIVATE ACCOUNT POP-UP MODAL */}
-      {deactivatingAccount && (
+      {/* DEACTIVATE / REACTIVATE ACCOUNT POP-UP MODAL */}
+      {statusAccount && (
         <div
           className="modal-overlay"
           id="modal-overlay-deactivate-staff"
           onClick={(e) => {
-            if (e.target === e.currentTarget && !savingDeactivate) {
-              setDeactivatingAccount(null);
+            if (e.target === e.currentTarget && !savingStatus) {
+              setStatusAccount(null);
             }
           }}
         >
@@ -1179,17 +1247,27 @@ export default function StaffAccountsView({
             aria-modal="true"
             aria-labelledby="deactivate-modal-title"
           >
-            <div className="modal-bar modal-bar--danger">
+            <div
+              className={`modal-bar ${
+                statusAccount.action === 'deactivate' ? 'modal-bar--danger' : ''
+              }`.trim()}
+            >
               <svg className="icon">
-                <use href="#icon-trash" />
+                <use
+                  href={statusAccount.action === 'reactivate' ? '#icon-check' : '#icon-trash'}
+                />
               </svg>
-              <span id="deactivate-modal-title">Deactivate Staff Account</span>
+              <span id="deactivate-modal-title">
+                {statusAccount.action === 'reactivate'
+                  ? 'Reactivate Staff Account'
+                  : 'Deactivate Staff Account'}
+              </span>
               <button
                 type="button"
                 className="modal-x"
                 aria-label="Close modal"
-                disabled={savingDeactivate}
-                onClick={() => setDeactivatingAccount(null)}
+                disabled={savingStatus}
+                onClick={() => setStatusAccount(null)}
               >
                 <svg className="icon">
                   <use href="#icon-close" />
@@ -1197,17 +1275,27 @@ export default function StaffAccountsView({
               </button>
             </div>
 
-            <form onSubmit={handleDeactivateSubmit} className="modal-body modal-body--form">
-              {deactivateError && (
+            <form onSubmit={handleStatusSubmit} className="modal-body modal-body--form">
+              {statusError && (
                 <p className="form-error" role="alert">
-                  {deactivateError}
+                  {statusError}
                 </p>
               )}
 
               <p className="modal-text" style={{ textAlign: 'left', margin: 0 }}>
-                Are you sure you want to deactivate{' '}
-                <strong>{getFullName(deactivatingAccount)}</strong> (
-                {deactivatingAccount.role || 'Staff'})? They will no longer be able to sign in.
+                {statusAccount.action === 'reactivate' ? (
+                  <>
+                    Restore sign-in access for{' '}
+                    <strong>{getFullName(statusAccount.account)}</strong> (
+                    {statusAccount.account.role || 'Staff'})?
+                  </>
+                ) : (
+                  <>
+                    Are you sure you want to deactivate{' '}
+                    <strong>{getFullName(statusAccount.account)}</strong> (
+                    {statusAccount.account.role || 'Staff'})? They will no longer be able to sign in.
+                  </>
+                )}
               </p>
 
               <div className="field field--left">
@@ -1220,23 +1308,23 @@ export default function StaffAccountsView({
                   </svg>
                   <input
                     id="deactivate-actor-password"
-                    type={showDeactivatePassword ? 'text' : 'password'}
+                    type={showStatusPassword ? 'text' : 'password'}
                     className="input has-icon"
                     placeholder="Enter your current password"
-                    value={deactivatePassword}
+                    value={statusPassword}
                     onChange={(e) => {
-                      if (deactivateError) setDeactivateError('');
-                      setDeactivatePassword(e.target.value);
+                      if (statusError) setStatusError('');
+                      setStatusPassword(e.target.value);
                     }}
                   />
                   <button
                     type="button"
                     className="password-toggle"
-                    aria-label={showDeactivatePassword ? 'Hide password' : 'Show password'}
-                    onClick={() => setShowDeactivatePassword((prev) => !prev)}
+                    aria-label={showStatusPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowStatusPassword((prev) => !prev)}
                   >
                     <svg className="icon">
-                      <use href={showDeactivatePassword ? '#icon-eye-off' : '#icon-eye'} />
+                      <use href={showStatusPassword ? '#icon-eye-off' : '#icon-eye'} />
                     </svg>
                   </button>
                 </div>
@@ -1246,17 +1334,25 @@ export default function StaffAccountsView({
                 <button
                   type="button"
                   className="button button--outline"
-                  disabled={savingDeactivate}
-                  onClick={() => setDeactivatingAccount(null)}
+                  disabled={savingStatus}
+                  onClick={() => setStatusAccount(null)}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="button button--danger"
-                  disabled={savingDeactivate}
+                  className={`button ${
+                    statusAccount.action === 'reactivate' ? 'button--primary' : 'button--danger'
+                  }`}
+                  disabled={savingStatus}
                 >
-                  {savingDeactivate ? 'Deactivating...' : 'Deactivate Account'}
+                  {savingStatus
+                    ? statusAccount.action === 'reactivate'
+                      ? 'Reactivating...'
+                      : 'Deactivating...'
+                    : statusAccount.action === 'reactivate'
+                      ? 'Reactivate Account'
+                      : 'Deactivate Account'}
                 </button>
               </div>
             </form>

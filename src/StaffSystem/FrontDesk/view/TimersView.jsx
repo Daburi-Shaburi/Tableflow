@@ -107,6 +107,10 @@ export default function TimersView({ hidden, tables = [], onBilling, onRelease }
               This will change <strong>Table {tableToFree.table_number}</strong> from{' '}
               <strong>Occupied</strong> to <strong>Available</strong> and end its current dining session.
             </p>
+            <p className="modal-text" style={{ fontSize: '0.84rem', color: '#9a3412' }}>
+              Note: Freeing a table here skips Cashier payment. For normal checkout, send a{' '}
+              <strong>Billing out</strong> ping so the Cashier records the transaction first.
+            </p>
             <div className="modal-buttons">
               <button
                 type="button"

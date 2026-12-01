@@ -86,8 +86,10 @@
 .action-btn .icon { width: 17px; height: 17px; }
 .action-btn--edit { width: auto; padding: 0 14px; background: var(--brand); }
 .action-btn--delete { width: 38px; padding: 0; background: var(--danger); }
+.action-btn--reactivate { width: 38px; padding: 0; background: #16a34a; }
 .action-btn--edit:hover:not(:disabled) { background: var(--brand-dark); transform: translateY(-2px); }
 .action-btn--delete:hover:not(:disabled) { background: #a22b21; transform: translateY(-2px); }
+.action-btn--reactivate:hover:not(:disabled) { background: #15803d; transform: translateY(-2px); }
 .action-btn:disabled { opacity: 0.42; cursor: not-allowed; transform: none; box-shadow: none; }
 
 .admin-page .input-wrap {

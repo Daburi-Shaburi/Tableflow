@@ -85,18 +85,14 @@ export default function MenuManagementView({ user, isVisible }) {
   // Toast feedback
   const [toast, setToast] = useState(null);
 
-  const userId = user?.id;
   const authToken = user?.authToken;
   const staffHeaders = useMemo(() => {
     const headers = {};
     if (authToken) {
       headers['Authorization'] = `Bearer ${authToken}`;
     }
-    if (userId) {
-      headers['x-staff-user-id'] = String(userId);
-    }
     return headers;
-  }, [userId, authToken]);
+  }, [authToken]);
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ id: Date.now(), message, type });

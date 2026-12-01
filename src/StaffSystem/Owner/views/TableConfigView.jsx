@@ -20,18 +20,14 @@ export default function TableConfigView({ user, isVisible }) {
   const [linkLoading, setLinkLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const userId = user?.id;
   const authToken = user?.authToken;
   const staffHeaders = useMemo(() => {
     const headers = {};
     if (authToken) {
       headers['Authorization'] = `Bearer ${authToken}`;
     }
-    if (userId) {
-      headers['x-staff-user-id'] = String(userId);
-    }
     return headers;
-  }, [userId, authToken]);
+  }, [authToken]);
 
   // Fetch all tables via backend controller
   const fetchTables = useCallback(async () => {

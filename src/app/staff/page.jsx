@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import LoginView from '../../StaffSystem/LoginView';
 import AdminDashboard from '../../StaffSystem/Admin/AdminDashboard';
 import WaiterDashboard from '../../StaffSystem/Waiter/WaiterDashboard';
@@ -8,6 +8,8 @@ import FrontDeskDashboard from '../../StaffSystem/FrontDesk/view/FrontDeskDashbo
 import OwnerDashboard from '../../StaffSystem/Owner/OwnerDashboard';
 import InventoryDashboard from '../../StaffSystem/InventoryStaff/InventoryDashboard';
 import CashierDashboard from '../../StaffSystem/Cashier/CashierDashboard';
+
+const SESSION_STORAGE_KEY = 'tf_staff_tab_user';
 
 function normalizeRole(rawRole) {
   const key = String(rawRole || '')
@@ -26,11 +28,58 @@ function normalizeRole(rawRole) {
 
 export default function StaffPage() {
   const [currentUser, setCurrentUser] = useState(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  // Restore per-tab staff login from sessionStorage after hydration
+  useEffect(() => {
+    let ignore = false;
+    async function restoreSession() {
+      try {
+        const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.authToken) {
+            const res = await fetch('/api/auth/me', {
+              headers: { Authorization: `Bearer ${parsed.authToken}` },
+              cache: 'no-store',
+            });
+            if (!ignore && res.ok) {
+              const data = await res.json().catch(() => ({}));
+              setCurrentUser({
+                ...parsed,
+                ...(data?.user || {}),
+                authToken: parsed.authToken,
+              });
+            } else if (!ignore) {
+              window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+            }
+          }
+        }
+      } catch {
+        // Ignore storage / network errors
+      } finally {
+        if (!ignore) setHydrated(true);
+      }
+    }
+    restoreSession();
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  if (!hydrated) {
+    return null;
+  }
 
   if (!currentUser) {
     return (
       <LoginView
         onLoginSuccess={(user) => {
+          try {
+            window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user));
+          } catch {
+            // Ignore storage quota errors
+          }
           setCurrentUser(user);
         }}
       />
@@ -40,9 +89,18 @@ export default function StaffPage() {
   const roleKey = normalizeRole(currentUser.role);
   const handleLogout = async () => {
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      const headers = {};
+      if (currentUser?.authToken) {
+        headers['Authorization'] = `Bearer ${currentUser.authToken}`;
+      }
+      await fetch('/api/auth/logout', { method: 'POST', headers });
     } catch {
       // Ignore network errors during logout cleanup
+    }
+    try {
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
     }
     setCurrentUser(null);
   };
@@ -59,7 +117,13 @@ export default function StaffPage() {
     case 'inventory':
       return <InventoryDashboard user={currentUser} onLogout={handleLogout} />;
     case 'cashier':
-      return <CashierDashboard user={currentUser} onLogout={handleLogout} />;
+      return (
+        <CashierDashboard
+          user={currentUser}
+          staffId={currentUser.staffId ?? null}
+          onLogout={handleLogout}
+        />
+      );
     default:
       return (
         <div style={{ padding: '24px' }}>

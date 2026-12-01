@@ -3,6 +3,7 @@ import '../../style/frontdesk.css';
 import '../../style/inventory.css';
 import '../../style/inventory-responsive.css';
 import { useStaffHeader } from '../Shared/useStaffHeader';
+import { getManilaTodayStr, parseUtcTimestamp } from '../../lib/manilaDate';
 
 // ---- Config -------------------------------------------------------------
 const LOW_STOCK_RATIO = 0.25; // low stock = 25% or less of the full stock level
@@ -12,7 +13,7 @@ const HISTORY_PER_PAGE = 10;
 const UNIT_OPTIONS = ['pcs', 'kg', 'g', 'L', 'mL', 'pack', 'packs', 'bottle', 'bottles', 'cup', 'serving'];
 
 const REASON_OPTIONS = {
-  in: ['New delivery', 'Returned to stock', 'Other'],
+  in: ['Returned to stock', 'Other'],
   out: ['Used in kitchen', 'Spoiled / expired', 'Damaged / wasted', 'Other'],
   set: ['Stock count correction', 'Other'],
 };
@@ -41,16 +42,26 @@ function formatNum(value) {
 
 function formatDateShort(dateStr) {
   if (!dateStr) return '';
-  const d = new Date(dateStr.length === 10 ? `${dateStr}T00:00:00` : dateStr);
-  if (Number.isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const d = parseUtcTimestamp(dateStr);
+  if (!d) return dateStr;
+  return d.toLocaleDateString('en-US', {
+    timeZone: 'Asia/Manila',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }
 
 function formatTimeShort(dateStr) {
   if (!dateStr) return '';
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+  const d = parseUtcTimestamp(dateStr);
+  if (!d) return '';
+  return d.toLocaleTimeString('en-US', {
+    timeZone: 'Asia/Manila',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
 }
 
 function getExpiryBadge(expiration, todayStr) {
@@ -82,7 +93,7 @@ function sanitizeDecimalInput(raw) {
 
 export default function InventoryDashboard({ user, onLogout }) {
   const { currentTime, firstName } = useStaffHeader(user, 'Inventory');
-  const [todayStr] = useState(() => new Date().toISOString().slice(0, 10));
+  const [todayStr] = useState(() => getManilaTodayStr());
   const [activeView, setActiveView] = useState('inventory'); // 'inventory' | 'add' | 'history'
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
@@ -118,14 +129,12 @@ export default function InventoryDashboard({ user, onLogout }) {
   const [toasts, setToasts] = useState([]);
   const toastId = useRef(0);
 
-  const userId = user?.id ?? user?.user_id;
   const authToken = user?.authToken;
   const staffHeaders = useMemo(() => {
     const headers = { 'Content-Type': 'application/json' };
     if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
-    if (userId) headers['x-staff-user-id'] = String(userId);
     return headers;
-  }, [userId, authToken]);
+  }, [authToken]);
 
   const showToast = useCallback((message, type = 'success') => {
     const id = ++toastId.current;
@@ -1244,7 +1253,9 @@ export default function InventoryDashboard({ user, onLogout }) {
                               ? `${formatNum(record.newStock)} ${record.unit}`.trim()
                               : '-'}
                           </td>
-                          <td data-label="Reason">{record.adjustment_type}</td>
+                          <td data-label="Reason">
+                            {record.reason || record.adjustment_type}
+                          </td>
                         </tr>
                       );
                     })

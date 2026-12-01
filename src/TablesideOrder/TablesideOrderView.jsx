@@ -1,6 +1,5 @@
 'use client';
 
-import { supabase } from '../lib/supabase/client';
 import { useState, useMemo } from 'react';
 import './order.css';
 import './order-responsive.css';
@@ -11,19 +10,6 @@ const DEFAULT_CATEGORIES = [
   { id: 'Drinks', label: 'Drinks', icon: '#icon-drink' },
   { id: 'Sides', label: 'Sides', icon: '#icon-sides' },
   { id: 'Desserts', label: 'Desserts', icon: '#icon-dessert' },
-];
-
-const FALLBACK_MENU = [
-  { menu_item_id: 1, item_name: 'Beef Short Plate (Woo Samgyup)', price: 199, category_name: 'Meat', description: 'Thinly sliced marbled beef' },
-  { menu_item_id: 2, item_name: 'Pork Belly (Samgyupsal)', price: 199, category_name: 'Meat', description: 'Classic thick cut pork belly' },
-  { menu_item_id: 3, item_name: 'Marinated Pork Bulgogi', price: 199, category_name: 'Meat', description: 'Sweet and savory seasoned pork' },
-  { menu_item_id: 4, item_name: 'Kimchi', price: 40, category_name: 'Sides', description: 'Fermented spicy napa cabbage' },
-  { menu_item_id: 5, item_name: 'Melted Cheese Dip', price: 60, category_name: 'Sides', description: 'Creamy melted cheese for dipping meat' },
-  { menu_item_id: 6, item_name: 'Steamed Rice', price: 30, category_name: 'Sides', description: 'Freshly cooked white jasmine rice' },
-  { menu_item_id: 7, item_name: 'Red Iced Tea', price: 45, category_name: 'Drinks', description: 'Sweet and refreshing house iced tea' },
-  { menu_item_id: 8, item_name: 'Blue Lemonade', price: 50, category_name: 'Drinks', description: 'Chilled citrus drink' },
-  { menu_item_id: 9, item_name: 'Korean Soju', price: 120, category_name: 'Drinks', description: 'Original flavor distilled spirit' },
-  { menu_item_id: 10, item_name: 'Vanilla Ice Cream', price: 55, category_name: 'Desserts', description: 'Rich and creamy dessert' },
 ];
 
 function getItemEmoji(item) {
@@ -44,7 +30,7 @@ export default function TablesideOrderView({
   remainingTime = '2:00:00',
   timerState = 'normal',
   warningMinutes = 15,
-  table = null,
+  table: _table = null,
   isClosed = false,
   billingOutRequested = false,
   menu = [],
@@ -55,6 +41,7 @@ export default function TablesideOrderView({
   onRemoveFromCart,
   onPlaceOrder,
   onRequestBillOut,
+  onRequestAssistance,
   onRefreshData: _onRefreshData = null,
 }) {
   const [activeNav, setActiveNav] = useState('menu'); // 'menu' | 'orders' | 'bill'
@@ -66,9 +53,9 @@ export default function TablesideOrderView({
   const [quantity, setQuantity] = useState(1);
   const [submittingOrder, setSubmittingOrder] = useState(false);
 
-  // Active menu items (from DB or fallback)
+  // Active menu items strictly from DB (no fake placeholder menu)
   const activeMenu = useMemo(() => {
-    return Array.isArray(menu) && menu.length > 0 ? menu : FALLBACK_MENU;
+    return Array.isArray(menu) ? menu : [];
   }, [menu]);
 
   // Filtered menu items by category and search query
@@ -150,37 +137,15 @@ export default function TablesideOrderView({
   };
 
   const handleRequestAssistance = async () => {
-    try {
-      if (!table?.table_id) {
-        alert('Table information not found.');
-        return;
-      }
-
-      const { error } = await supabase
-        .from('tbl_AssistanceRequest')
-        .insert({
-          table_id: table.table_id,
-          request_type: 'Assistance',
-          status: 'Pending',
-        });
-
-      if (error) {
-        console.error(error);
-
-        alert(
-          error.message || 'Unable to send assistance request.'
-        );
-
-        return;
-      }
-
+    if (!onRequestAssistance) {
+      setActiveModal(null);
+      return;
+    }
+    const ok = await onRequestAssistance();
+    if (ok) {
       setActiveModal('assist-done');
-    } catch (err) {
-      console.error(err);
-
-      alert(
-        'Network error while requesting assistance.'
-      );
+    } else {
+      setActiveModal(null);
     }
   };
 

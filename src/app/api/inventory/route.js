@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabase } from '../../../lib/supabase/server';
 import { createTableManagementContext, STAFF_ROLES } from '../../../lib/tableside';
+import { getManilaTodayStr } from '../../../lib/manilaDate';
 
 const LOW_STOCK_RATIO = 0.25;
 const HISTORY_LIMIT = 200;
@@ -36,14 +37,24 @@ export async function GET() {
       )
     `;
 
-    const [invRes, txRes] = await Promise.all([
-      supabase.from('tbl_Inventory').select('*').order('item_name'),
-      supabase
-        .from('tbl_InventoryTransaction')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(HISTORY_LIMIT),
-    ]);
+    let invRes = await supabase
+      .from('tbl_Inventory')
+      .select('*')
+      .is('deleted_at', null)
+      .order('item_name');
+
+    if (
+      invRes.error &&
+      (invRes.error.code === '42703' || String(invRes.error.message || '').includes('deleted_at'))
+    ) {
+      invRes = await supabase.from('tbl_Inventory').select('*').order('item_name');
+    }
+
+    const txRes = await supabase
+      .from('tbl_InventoryTransaction')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(HISTORY_LIMIT);
 
     if (invRes.error) {
       return NextResponse.json(
@@ -113,7 +124,7 @@ export async function POST(request) {
       return NextResponse.json({ message: 'Initial stock must be greater than 0.' }, { status: 400 });
     }
     if (expiry) {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getManilaTodayStr();
       if (expiry < today) {
         return NextResponse.json({ message: 'Expiry date cannot be in the past.' }, { status: 400 });
       }

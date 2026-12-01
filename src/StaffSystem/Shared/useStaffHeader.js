@@ -80,9 +80,6 @@ export function useStaffHeader(user, fallback = 'Staff') {
         if (authToken) {
           headers['Authorization'] = `Bearer ${authToken}`;
         }
-        if (userId) {
-          headers['x-staff-user-id'] = String(userId);
-        }
 
         const res = await fetch('/api/auth/me', {
           headers,

@@ -3,6 +3,7 @@ import Panel from '../components/Panel';
 import SeeAllButton from '../components/SeeAllButton';
 import StatCard from '../components/StatCard';
 import { formatRemaining, summarizeTables } from '../hooks/useTables';
+import { formatManilaTime } from '../../../lib/manilaDate';
 
 export default function DashboardView({ hidden, onNavigate, queue = [], tables = [] }) {
   const nextUp = queue.slice(0, 5);
@@ -42,9 +43,7 @@ export default function DashboardView({ hidden, onNavigate, queue = [], tables =
                 <li key={q.queue_id} className="next-list__item">
                   <strong>{q.queue_number}</strong>
                   <span>{q.pax} pax</span>
-                  <span>
-                    {new Date(q.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </span>
+                  <span>{formatManilaTime(q.created_at)}</span>
                 </li>
               ))}
             </ul>

@@ -28,6 +28,19 @@ export class TableAccessError extends Error {
   }
 }
 
+const REVOKED_TOKENS = new Map(); // tokenHash -> expMs
+
+function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+function pruneRevokedTokens() {
+  const now = Date.now();
+  for (const [key, exp] of REVOKED_TOKENS.entries()) {
+    if (exp <= now) REVOKED_TOKENS.delete(key);
+  }
+}
+
 /**
  * Security & Permission Guard: RoleGuard
  * Authenticates staff requests and enforces role-based access rules before table actions:
@@ -50,6 +63,25 @@ export default class RoleGuard {
       process.env.SUPABASE_SERVICE_ROLE_KEY ||
       'tableflow-local-dev-secret'
     );
+  }
+
+  /**
+   * Revokes a signed session token on logout so it cannot be reused before expiry.
+   * @param {string} token
+   */
+  static revokeToken(token) {
+    if (!token || typeof token !== 'string') return;
+    pruneRevokedTokens();
+    const verified = RoleGuard.verifySignedSessionToken(token, { skipRevocationCheck: true });
+    const exp = verified?.exp || Date.now() + 12 * 60 * 60 * 1000;
+    REVOKED_TOKENS.set(hashToken(token), exp);
+  }
+
+  static isTokenRevoked(token) {
+    if (!token || typeof token !== 'string') return false;
+    pruneRevokedTokens();
+    const exp = REVOKED_TOKENS.get(hashToken(token));
+    return Boolean(exp && exp > Date.now());
   }
 
   /**
@@ -97,8 +129,12 @@ export default class RoleGuard {
    * @param {string} token
    * @returns {{ userId: number, staffId: number, role: string } | null}
    */
-  static verifySignedSessionToken(token) {
+  static verifySignedSessionToken(token, { skipRevocationCheck = false } = {}) {
     if (!token || typeof token !== 'string' || !token.includes('.')) {
+      return null;
+    }
+
+    if (!skipRevocationCheck && RoleGuard.isTokenRevoked(token)) {
       return null;
     }
 
@@ -125,6 +161,7 @@ export default class RoleGuard {
         userId: Number(payload.userId),
         staffId: Number(payload.staffId),
         role: String(payload.role || ''),
+        exp: Number(payload.exp),
       };
     } catch {
       return null;
@@ -133,9 +170,10 @@ export default class RoleGuard {
 
   /**
    * Extracts and verifies the authenticated staff actor from a Next.js Request.
-   * Prioritizes per-tab credentials (signed Bearer token, then x-staff-user-id) over
-   * the browser-wide cookie so multiple tabs logged into different roles (e.g., Owner in
-   * Tab 1 and Front Desk in Tab 2) do not overwrite each other's active role.
+   * Accepts ONLY cryptographically signed credentials:
+   *  1. Per-tab HMAC-signed Bearer token (prevents multi-tab cookie collisions)
+   *  2. Fallback to HMAC-signed HttpOnly cookie
+   * Unverified client headers such as x-staff-user-id are never trusted.
    *
    * @param {Request} request
    * @returns {Promise<{ userId: number, staffId: number, role: string, roleKey: string|null } | null>}
@@ -155,15 +193,7 @@ export default class RoleGuard {
       }
     }
 
-    // 2. Per-tab x-staff-user-id header (verified against active DB credentials below)
-    if (!candidateUserId) {
-      const headerUserId = request.headers?.get?.('x-staff-user-id');
-      if (headerUserId) {
-        candidateUserId = headerUserId;
-      }
-    }
-
-    // 3. Fallback to signed HttpOnly cookie when no per-tab header is present
+    // 2. Fallback to signed HttpOnly cookie when no valid Bearer token is present
     if (!candidateUserId) {
       const cookieToken = request.cookies?.get?.(STAFF_COOKIE_NAME)?.value;
       if (cookieToken) {
@@ -248,6 +278,22 @@ export default class RoleGuard {
     if (actor.roleKey !== STAFF_ROLES.OWNER) {
       throw new TableAccessError(
         'Permission denied: Only the Owner can manage menu items.',
+        403
+      );
+    }
+  }
+
+  /**
+   * Verifies permission to view, register, edit, or deactivate staff accounts.
+   * Rule: Only Owner or Admin can manage staff accounts.
+   */
+  assertCanManageAccounts(actor) {
+    if (!actor) {
+      throw new TableAccessError('Authentication required.', 401);
+    }
+    if (actor.roleKey !== STAFF_ROLES.OWNER && actor.roleKey !== STAFF_ROLES.ADMIN) {
+      throw new TableAccessError(
+        'Permission denied: Only Owner or Admin can manage staff accounts.',
         403
       );
     }

@@ -66,9 +66,6 @@ export default function Modals({
       if (user?.authToken) {
         headers['Authorization'] = `Bearer ${user.authToken}`;
       }
-      if (user?.id) {
-        headers['x-staff-user-id'] = String(user.id);
-      }
 
       const res = await fetch('/api/tables/seat', {
         method: 'POST',

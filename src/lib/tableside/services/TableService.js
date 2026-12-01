@@ -163,14 +163,27 @@ export default class TableService {
     // Seat party in queue + tbl_Table via repository
     await this.#tableRepo.seatQueuePartyInDb(cleanQueueId, cleanIds);
 
-    // Transition each Table domain entity via table.open() with a new session ID and persist
+    // Transition each Table domain entity via table.open() with a new session ID and persist.
+    // Roll back already-opened tables if any save fails so the DB is never left half-seated.
     const opened = [];
     const nowIso = new Date().toISOString();
-    for (const table of tables) {
-      const sessionId = TableSession.generateSessionId();
-      table.open(sessionId, { queueId: cleanQueueId, startTime: nowIso });
-      await this.#tableRepo.save(table);
-      opened.push({ table, sessionId });
+    try {
+      for (const table of tables) {
+        const sessionId = TableSession.generateSessionId();
+        table.open(sessionId, { queueId: cleanQueueId, startTime: nowIso });
+        await this.#tableRepo.save(table);
+        opened.push({ table, sessionId });
+      }
+    } catch (err) {
+      for (const { table } of opened) {
+        try {
+          table.close();
+          await this.#tableRepo.save(table);
+        } catch (rollbackErr) {
+          console.error('TableService.seatQueueParty rollback failed:', rollbackErr);
+        }
+      }
+      throw err;
     }
 
     return opened;
