@@ -35,6 +35,19 @@ function calculateAge(birthdayStr) {
   return age >= 0 ? String(age) : '';
 }
 
+function getMaxAdultBirthday() {
+  const today = new Date();
+  const cutoff = new Date(
+    today.getFullYear() - 18,
+    today.getMonth(),
+    today.getDate()
+  );
+  const year = cutoff.getFullYear();
+  const month = String(cutoff.getMonth() + 1).padStart(2, '0');
+  const day = String(cutoff.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 function getFullName(acc) {
   if (acc.full_name) return acc.full_name;
   return (
@@ -58,23 +71,7 @@ function getEmail(acc) {
   return acc.email || acc.email_address || '—';
 }
 
-function getRoleBadgeClass(role) {
-  const key = String(role || '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, '-');
-  if (
-    key === 'front-desk' ||
-    key === 'waiter' ||
-    key === 'cashier' ||
-    key === 'inventory-staff' ||
-    key === 'owner' ||
-    key === 'admin'
-  ) {
-    return `role-badge role-badge--${key}`;
-  }
-  return 'role-badge';
-}
+const STAFF_PAGE_SIZE = 10;
 
 export default function StaffAccountsView({
   user,
@@ -93,6 +90,7 @@ export default function StaffAccountsView({
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [accountsError, setAccountsError] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [currentPage, setCurrentPage] = useState(1);
 
   const [regForm, setRegForm] = useState(INITIAL_REG_FORM);
   const [showPassword, setShowPassword] = useState(false);
@@ -171,6 +169,16 @@ export default function StaffAccountsView({
     });
   }, [accounts, roleFilter]);
 
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredAccounts.length / STAFF_PAGE_SIZE)
+  );
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedAccounts = useMemo(() => {
+    const start = (safePage - 1) * STAFF_PAGE_SIZE;
+    return filteredAccounts.slice(start, start + STAFF_PAGE_SIZE);
+  }, [filteredAccounts, safePage]);
+
   function handleRegFieldChange(field, value) {
     setRegError('');
     setRegSuccess('');
@@ -197,14 +205,26 @@ export default function StaffAccountsView({
 
     const firstName = regForm.firstName.trim();
     const lastName = regForm.lastName.trim();
+    const birthday = regForm.birthday.trim();
     const role = regForm.role.trim();
     const username = regForm.username.trim();
     const password = regForm.password;
 
-    if (!firstName || !lastName || !role || !username || !password) {
+    if (!firstName || !lastName || !birthday || !role || !username || !password) {
       setRegError(
-        'Please complete First Name, Last Name, Role, Username, and Password.'
+        'Please complete First Name, Last Name, Birthday, Role, Username, and Password.'
       );
+      return;
+    }
+
+    const computedAge = Number(calculateAge(birthday));
+    if (!Number.isFinite(computedAge) || computedAge < 18) {
+      setRegError('Staff member must be at least 18 years old to register.');
+      return;
+    }
+
+    if (password.length < 8) {
+      setRegError('Password must be at least 8 characters long.');
       return;
     }
 
@@ -399,7 +419,10 @@ export default function StaffAccountsView({
               className="select select--filter"
               id="role-filter"
               value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
+              onChange={(e) => {
+                setRoleFilter(e.target.value);
+                setCurrentPage(1);
+              }}
             >
               <option value="all">All Roles</option>
               <option value="Front Desk">Front Desk</option>
@@ -409,6 +432,21 @@ export default function StaffAccountsView({
               <option value="Owner">Owner</option>
               <option value="Admin">Admin</option>
             </select>
+            <button
+              type="button"
+              className="button button--primary button--small"
+              id="go-register"
+              onClick={() => {
+                setRegError('');
+                setRegSuccess('');
+                setView('register');
+              }}
+            >
+              <svg className="icon">
+                <use href="#icon-user-plus" />
+              </svg>
+              New account
+            </button>
           </div>
         </div>
 
@@ -452,7 +490,7 @@ export default function StaffAccountsView({
                     <td colSpan={5}>No accounts found.</td>
                   </tr>
                 ) : (
-                  filteredAccounts.map((acc, index) => (
+                  paginatedAccounts.map((acc, index) => (
                     <tr
                       key={acc.staff_id ?? acc.user_id ?? index}
                       className={acc.is_active === false ? 'staff-row--inactive' : ''}
@@ -465,11 +503,7 @@ export default function StaffAccountsView({
                       </td>
                       <td data-label="Mobile Number">{getMobileNumber(acc)}</td>
                       <td className="cell-email" data-label="Email">{getEmail(acc)}</td>
-                      <td data-label="Role">
-                        <span className={getRoleBadgeClass(acc.role)}>
-                          {acc.role || '—'}
-                        </span>
-                      </td>
+                      <td data-label="Role">{acc.role || '—'}</td>
                       <td className="col-actions" data-label="Actions">
                         <div className="row-actions">
                           <button
@@ -512,21 +546,31 @@ export default function StaffAccountsView({
                     filteredAccounts.length === 1 ? 'account' : 'accounts'
                   }`}
             </span>
-            <button
-              type="button"
-              className="button button--primary button--small"
-              id="go-register"
-              onClick={() => {
-                setRegError('');
-                setRegSuccess('');
-                setView('register');
-              }}
-            >
-              <svg className="icon">
-                <use href="#icon-user-plus" />
-              </svg>
-              New account
-            </button>
+            {!loadingAccounts && totalPages > 1 && (
+              <div className="pagination" aria-label="Staff accounts pagination">
+                <button
+                  type="button"
+                  className="button button--outline button--small"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                >
+                  Previous
+                </button>
+                <span className="pagination-info">
+                  Page {safePage} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="button button--outline button--small"
+                  disabled={safePage >= totalPages}
+                  onClick={() =>
+                    setCurrentPage((p) => Math.min(totalPages, p + 1))
+                  }
+                >
+                  Next
+                </button>
+              </div>
+            )}
           </div>
         </section>
       </div>
@@ -645,13 +689,18 @@ export default function StaffAccountsView({
                       className="input has-icon"
                       type="date"
                       id="reg-birthday"
+                      max={getMaxAdultBirthday()}
                       value={regForm.birthday}
                       onChange={(e) =>
                         handleRegFieldChange('birthday', e.target.value)
                       }
                     />
                   </div>
-                  <p className="field-error" />
+                  <p className="field-error">
+                    {regForm.birthday && Number(regForm.age) < 18
+                      ? 'Must be at least 18 years old.'
+                      : ''}
+                  </p>
                 </div>
 
                 <div className="field field--sixth" data-field="age">
@@ -815,8 +864,9 @@ export default function StaffAccountsView({
                       className="input has-icon"
                       type={showPassword ? 'text' : 'password'}
                       id="reg-password"
+                      minLength={8}
                       maxLength={40}
-                      placeholder="Create a password"
+                      placeholder="At least 8 characters"
                       autoComplete="new-password"
                       value={regForm.password}
                       onChange={(e) =>
@@ -838,7 +888,11 @@ export default function StaffAccountsView({
                       </svg>
                     </button>
                   </div>
-                  <p className="field-error" />
+                  <p className="field-error">
+                    {regForm.password && regForm.password.length < 8
+                      ? 'Password must be at least 8 characters.'
+                      : ''}
+                  </p>
                 </div>
               </div>
             </section>

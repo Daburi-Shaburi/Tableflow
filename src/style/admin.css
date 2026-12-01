@@ -12,7 +12,7 @@
 
 /* ---------- PAGE HEAD WITH FILTER ---------- */
 .page-head { flex-wrap: wrap; }
-.page-head-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.page-head-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .filter { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 600; color: var(--brand-dark); white-space: nowrap; }
 .filter .icon { width: 18px; height: 18px; color: var(--brand); }
 
@@ -224,3 +224,7 @@
 .pw-auth-title { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; color: var(--brand-dark); }
 .pw-auth-title .icon { width: 18px; height: 18px; color: var(--brand); }
 .pw-auth-text { font-size: 0.85rem; color: var(--muted); }
+
+/* ---------- pagination ---------- */
+.pagination { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pagination-info { font-size: 0.88rem; font-weight: 600; color: var(--brand-dark); padding: 0 4px; }

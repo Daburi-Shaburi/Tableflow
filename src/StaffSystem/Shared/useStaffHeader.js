@@ -3,15 +3,15 @@
 import { useEffect, useMemo, useState } from 'react';
 
 /**
- * Formats a Date as 24-hour HH:mm:ss in GMT+8 (Asia/Manila).
+ * Formats a Date as 12-hour civilian time (hh:mm:ss AM/PM) in GMT+8 (Asia/Manila).
  */
 export function formatGmt8Time(date = new Date()) {
-  return new Intl.DateTimeFormat('en-GB', {
+  return new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Manila',
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    hour12: false,
+    hour12: true,
   }).format(date);
 }
 

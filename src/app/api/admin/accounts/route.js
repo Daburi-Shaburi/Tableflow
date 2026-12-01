@@ -3,6 +3,20 @@ import { createServerSupabase } from '../../../../lib/supabase/server';
 
 const CREATABLE_ROLES = ['Front Desk', 'Waiter', 'Cashier', 'Inventory Staff'];
 
+function calculateAgeFromBirthday(birthdayStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(birthdayStr)) return null;
+  const birth = new Date(`${birthdayStr}T00:00:00`);
+  if (Number.isNaN(birth.getTime())) return null;
+
+  const today = new Date();
+  let age = today.getFullYear() - birth.getFullYear();
+  const monthDiff = today.getMonth() - birth.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
+    age -= 1;
+  }
+  return age;
+}
+
 export async function GET() {
   try {
     const supabase = await createServerSupabase();
@@ -73,9 +87,34 @@ export async function POST(request) {
     const username = String(body.username || '').trim();
     const password = String(body.password || '');
 
-    if (!firstName || !lastName || !role || !username || !password) {
+    if (!firstName || !lastName || !birthday || !role || !username || !password) {
       return NextResponse.json(
-        { message: 'First Name, Last Name, Role, Username, and Password are required.' },
+        {
+          message:
+            'First Name, Last Name, Birthday, Role, Username, and Password are required.',
+        },
+        { status: 400 }
+      );
+    }
+
+    const age = calculateAgeFromBirthday(birthday);
+    if (age === null) {
+      return NextResponse.json(
+        { message: 'Please provide a valid birthday.' },
+        { status: 400 }
+      );
+    }
+
+    if (age < 18) {
+      return NextResponse.json(
+        { message: 'Staff member must be at least 18 years old.' },
+        { status: 400 }
+      );
+    }
+
+    if (password.length < 8) {
+      return NextResponse.json(
+        { message: 'Password must be at least 8 characters long.' },
         { status: 400 }
       );
     }
