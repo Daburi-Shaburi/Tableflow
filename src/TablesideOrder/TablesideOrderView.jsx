@@ -1,6 +1,5 @@
 'use client';
 
-import { useState, useMemo } from 'react';
 import { supabase } from '../lib/supabase/client';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import './order.css';
@@ -177,13 +176,15 @@ export default function TablesideOrderView({
         return;
       }
 
-      const { error } = await supabase
+      const { data: insertedRequest, error } = await supabase
         .from('tbl_AssistanceRequest')
         .insert({
           table_id: table.table_id,
           request_type: 'Assistance',
           status: 'Pending',
-        });
+        })
+        .select('request_id')
+        .single();
 
       if (error) {
         console.error(error);
@@ -195,9 +196,17 @@ export default function TablesideOrderView({
         return;
       }
 
+      if (insertedRequest?.request_id !== undefined && insertedRequest?.request_id !== null) {
+        pendingAssistanceIdsRef.current.add(insertedRequest.request_id);
+      }
+
       setActiveModal('assist-done');
-    } else {
-      setActiveModal(null);
+    } catch (err) {
+      console.error(err);
+
+      alert(
+        'Network error while requesting assistance.'
+      );
     }
   };
 

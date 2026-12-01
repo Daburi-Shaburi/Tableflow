@@ -28,20 +28,6 @@ export default function WaiterDashboard({ user, onLogout }) {
             .eq('status', 'Pending')
             .order('created_at', { ascending: true }),
         ]);
-      const { data: orders, error: orderError } = await supabase
-        .from('tbl_Order')
-        .select('*')
-        .eq('order_type', 'Add-on')
-        .eq('status', 'Pending')
-        .order('created_on', { ascending: true });
-
-      console.log('ADDON ORDERS:', orders);
-      console.log('ADDON ERROR:', orderError);
-
-      const { data: requests, error: requestError } = await supabase
-        .from('tbl_AssistanceRequest')
-        .select('*')
-        .eq('status', 'Pending');
 
       if (orderError) console.error('Waiter orders load error:', orderError);
       if (requestError) console.error('Waiter assistance load error:', requestError);
