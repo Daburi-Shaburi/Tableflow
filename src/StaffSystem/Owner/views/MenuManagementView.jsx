@@ -57,6 +57,61 @@ function validateMenuForm(form) {
   return errors;
 }
 
+const MAX_IMAGE_WIDTH = 800;
+const MAX_IMAGE_HEIGHT = 600;
+
+async function compressMenuImage(file) {
+  const mimeType = String(file.type || '').toLowerCase();
+  if (mimeType !== 'image/jpeg' && mimeType !== 'image/png') {
+    throw new Error('Please choose a JPEG or PNG image.');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const imageEl = new Image();
+      imageEl.onload = () => resolve(imageEl);
+      imageEl.onerror = () => reject(new Error('Unable to read the selected image.'));
+      imageEl.src = objectUrl;
+    });
+
+    const scale = Math.min(
+      1,
+      MAX_IMAGE_WIDTH / (img.width || MAX_IMAGE_WIDTH),
+      MAX_IMAGE_HEIGHT / (img.height || MAX_IMAGE_HEIGHT)
+    );
+    const targetWidth = Math.max(1, Math.round(img.width * scale));
+    const targetHeight = Math.max(1, Math.round(img.height * scale));
+
+    // Skip re-encoding if already small and <= 400KB
+    if (scale === 1 && file.size <= 400 * 1024) {
+      return file;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+
+    ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+    const outputType = mimeType === 'image/png' ? 'image/png' : 'image/jpeg';
+    const quality = outputType === 'image/jpeg' ? 0.82 : undefined;
+
+    const blob = await new Promise((resolve) =>
+      canvas.toBlob(resolve, outputType, quality)
+    );
+    if (!blob) return file;
+
+    const ext = outputType === 'image/png' ? 'png' : 'jpg';
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'menu-item';
+    return new File([blob], `${baseName}.${ext}`, { type: outputType });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export default function MenuManagementView({ user, isVisible }) {
   const [menuTab, setMenuTab] = useState('menu'); // 'menu' | 'ing'
   const [menuItems, setMenuItems] = useState([]);
@@ -74,6 +129,9 @@ export default function MenuManagementView({ user, isVisible }) {
   const [editingItem, setEditingItem] = useState(null);
   const [form, setForm] = useState(INITIAL_FORM);
   const [formErrors, setFormErrors] = useState({});
+  const [imageFile, setImageFile] = useState(null);
+  const [imagePreview, setImagePreview] = useState('');
+  const [compressingImage, setCompressingImage] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -200,6 +258,8 @@ export default function MenuManagementView({ user, isVisible }) {
   function openAddModal() {
     setEditingItem(null);
     setForm(INITIAL_FORM);
+    setImageFile(null);
+    setImagePreview('');
     setFormErrors({});
     setSubmitError('');
     setIsFormModalOpen(true);
@@ -213,6 +273,8 @@ export default function MenuManagementView({ user, isVisible }) {
       price: item.price !== undefined && item.price !== null ? String(item.price) : '',
       category: toFormCategory(item.category_name),
     });
+    setImageFile(null);
+    setImagePreview(item.image || '');
     setFormErrors({});
     setSubmitError('');
     setIsFormModalOpen(true);
@@ -222,6 +284,8 @@ export default function MenuManagementView({ user, isVisible }) {
     if (submitting) return;
     setIsFormModalOpen(false);
     setEditingItem(null);
+    setImageFile(null);
+    setImagePreview('');
   }
 
   function openDeleteModal(item) {
@@ -252,9 +316,38 @@ export default function MenuManagementView({ user, isVisible }) {
     updateField('price', raw);
   }
 
+  async function handleImageChange(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setFormErrors((prev) => ({ ...prev, image: '' }));
+    setSubmitError('');
+    setCompressingImage(true);
+    try {
+      const compressed = await compressMenuImage(file);
+      setImageFile(compressed);
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setImagePreview(reader.result);
+        }
+      };
+      reader.readAsDataURL(compressed);
+    } catch (err) {
+      setImageFile(null);
+      setFormErrors((prev) => ({
+        ...prev,
+        image: err.message || 'Please select a valid JPEG or PNG image.',
+      }));
+    } finally {
+      setCompressingImage(false);
+    }
+  }
+
   async function handleFormSubmit(e) {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || compressingImage) return;
 
     const validationErrors = validateMenuForm(form);
     if (Object.keys(validationErrors).length > 0) {
@@ -269,19 +362,36 @@ export default function MenuManagementView({ user, isVisible }) {
     setSubmitting(true);
     setSubmitError('');
     try {
-      const res = await fetch(endpoint, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          ...staffHeaders,
-        },
-        body: JSON.stringify({
-          name: form.name.trim(),
-          description: form.description.trim(),
-          price: Number(form.price),
-          category: form.category,
-        }),
-      });
+      let fetchOptions;
+      if (imageFile) {
+        const formData = new FormData();
+        formData.append('name', form.name.trim());
+        formData.append('description', form.description.trim());
+        formData.append('price', String(Number(form.price)));
+        formData.append('category', form.category);
+        formData.append('image', imageFile);
+        fetchOptions = {
+          method,
+          headers: staffHeaders,
+          body: formData,
+        };
+      } else {
+        fetchOptions = {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            ...staffHeaders,
+          },
+          body: JSON.stringify({
+            name: form.name.trim(),
+            description: form.description.trim(),
+            price: Number(form.price),
+            category: form.category,
+          }),
+        };
+      }
+
+      const res = await fetch(endpoint, fetchOptions);
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -305,6 +415,8 @@ export default function MenuManagementView({ user, isVisible }) {
       setIsFormModalOpen(false);
       setEditingItem(null);
       setForm(INITIAL_FORM);
+      setImageFile(null);
+      setImagePreview('');
       showToast(isEditing ? `${savedName} updated.` : `${savedName} added to menu.`);
     } catch {
       setSubmitError('Unable to reach server. Please try again.');
@@ -688,6 +800,42 @@ export default function MenuManagementView({ user, isVisible }) {
                   </div>
                   <p className="field-error">{formErrors.category}</p>
                 </div>
+              </div>
+
+              <div className={`field field--left ${formErrors.image ? 'field--invalid' : ''}`}>
+                <label htmlFor="menu-item-image">
+                  {editingItem ? 'Replace Image (JPEG or PNG)' : 'Image (JPEG or PNG)'}
+                </label>
+                <input
+                  id="menu-item-image"
+                  type="file"
+                  accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                  className="input"
+                  style={{ padding: '10px 14px', minHeight: 'auto' }}
+                  onChange={handleImageChange}
+                  disabled={submitting || compressingImage}
+                />
+                {imagePreview && (
+                  <div
+                    style={{
+                      marginTop: '8px',
+                      width: '100%',
+                      maxWidth: '240px',
+                      aspectRatio: '16 / 9',
+                      borderRadius: '10px',
+                      overflow: 'hidden',
+                      border: '1px solid #ebd6c8',
+                      backgroundColor: '#fcf6ef',
+                    }}
+                  >
+                    <img
+                      src={imagePreview}
+                      alt={form.name || 'Menu item preview'}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  </div>
+                )}
+                <p className="field-error">{formErrors.image}</p>
               </div>
 
               {submitError && (

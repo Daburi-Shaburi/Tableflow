@@ -31,6 +31,7 @@ function normalizeMenuRow(item, fallbackCategoryName = 'General') {
     item_name: item.item_name,
     price: Number(item.price) || 0,
     description: item.description || '',
+    image: item.image || null,
     is_available: Boolean(item.is_available),
   };
 }
@@ -61,6 +62,7 @@ export default class MenuRepository {
         item_name,
         price,
         description,
+        image,
         is_available,
         tbl_MenuCategory (
           category_id,
@@ -101,6 +103,7 @@ export default class MenuRepository {
         item_name: item.item_name,
         price: Number(item.price) || 0,
         description: item.description || '',
+        image: item.image || null,
         is_available: item.is_available,
       }));
     } catch (err) {
@@ -120,6 +123,7 @@ export default class MenuRepository {
       item_name,
       price,
       description,
+      image,
       is_available,
       tbl_MenuCategory (
         category_id,
@@ -243,6 +247,46 @@ export default class MenuRepository {
   }
 
   /**
+   * Uploads a JPEG or PNG image to the Supabase `menu_image` bucket and returns its public URL.
+   */
+  async uploadMenuImage(file, itemName = 'menu-item') {
+    if (!file || typeof file.arrayBuffer !== 'function') {
+      throw new MenuValidationError('Invalid image file.', 400);
+    }
+
+    const mimeType = String(file.type || '').toLowerCase();
+    if (mimeType !== 'image/jpeg' && mimeType !== 'image/png') {
+      throw new MenuValidationError('Only JPEG and PNG images are allowed.', 400);
+    }
+
+    const ext = mimeType === 'image/png' ? 'png' : 'jpg';
+    const slug = String(itemName || 'menu-item')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'menu-item';
+    const filePath = `${slug}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const { error: uploadError } = await this.#supabase.storage
+      .from('menu_image')
+      .upload(filePath, buffer, {
+        contentType: mimeType,
+        upsert: false,
+      });
+
+    if (uploadError) {
+      throw new Error(`Failed to upload image to menu_image: ${uploadError.message}`);
+    }
+
+    const { data: publicData } = this.#supabase.storage
+      .from('menu_image')
+      .getPublicUrl(filePath);
+
+    return publicData?.publicUrl || null;
+  }
+
+  /**
    * Registers a new menu item in tbl_MenuItem.
    * Defaults is_available to false until Inventory Staff links stock to it.
    */
@@ -250,15 +294,20 @@ export default class MenuRepository {
     const { cleanName, cleanDescription, roundedPrice, matchedCategory } =
       await this.#validateAndPrepareItemInput(input);
 
+    const insertPayload = {
+      category_id: matchedCategory.category_id,
+      item_name: cleanName,
+      description: cleanDescription,
+      price: roundedPrice,
+      is_available: false,
+    };
+    if (input.imageUrl) {
+      insertPayload.image = input.imageUrl;
+    }
+
     const { data: created, error: insertError } = await this.#supabase
       .from('tbl_MenuItem')
-      .insert({
-        category_id: matchedCategory.category_id,
-        item_name: cleanName,
-        description: cleanDescription,
-        price: roundedPrice,
-        is_available: false,
-      })
+      .insert(insertPayload)
       .select(`
         menu_item_id,
         category_id,
@@ -266,6 +315,7 @@ export default class MenuRepository {
         item_name,
         price,
         description,
+        image,
         is_available,
         tbl_MenuCategory (
           category_id,
@@ -321,14 +371,19 @@ export default class MenuRepository {
     const { cleanName, cleanDescription, roundedPrice, matchedCategory } =
       await this.#validateAndPrepareItemInput(input, numericId);
 
+    const updatePayload = {
+      category_id: matchedCategory.category_id,
+      item_name: cleanName,
+      description: cleanDescription,
+      price: roundedPrice,
+    };
+    if (input.imageUrl !== undefined) {
+      updatePayload.image = input.imageUrl;
+    }
+
     const { data: updated, error: updateError } = await this.#supabase
       .from('tbl_MenuItem')
-      .update({
-        category_id: matchedCategory.category_id,
-        item_name: cleanName,
-        description: cleanDescription,
-        price: roundedPrice,
-      })
+      .update(updatePayload)
       .eq('menu_item_id', numericId)
       .select(`
         menu_item_id,
@@ -337,6 +392,7 @@ export default class MenuRepository {
         item_name,
         price,
         description,
+        image,
         is_available,
         tbl_MenuCategory (
           category_id,

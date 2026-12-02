@@ -133,6 +133,7 @@ export default class TablesideOrderService {
       const order = await this.#orderRepo.createOrder({
         tableId: table.getId(),
         sessionId: activeSessionId,
+        orderType: 'Add-on',
         items,
       });
 

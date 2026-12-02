@@ -304,6 +304,9 @@ export default function WaiterDashboard({ user, onLogout }) {
                           return;
                         }
 
+                        setAddonOrders((prev) =>
+                          prev.filter((o) => o.order_id !== order.order_id)
+                        );
                         loadWaiterData();
                       }}
                     >

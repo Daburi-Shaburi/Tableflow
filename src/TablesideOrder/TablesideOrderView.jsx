@@ -13,18 +13,12 @@ const DEFAULT_CATEGORIES = [
   { id: 'Desserts', label: 'Desserts', icon: '#icon-dessert' },
 ];
 
-const FALLBACK_MENU = [
-  { menu_item_id: 1, item_name: 'Beef Short Plate (Woo Samgyup)', price: 199, category_name: 'Meat', description: 'Thinly sliced marbled beef' },
-  { menu_item_id: 2, item_name: 'Pork Belly (Samgyupsal)', price: 199, category_name: 'Meat', description: 'Classic thick cut pork belly' },
-  { menu_item_id: 3, item_name: 'Marinated Pork Bulgogi', price: 199, category_name: 'Meat', description: 'Sweet and savory seasoned pork' },
-  { menu_item_id: 4, item_name: 'Kimchi', price: 40, category_name: 'Sides', description: 'Fermented spicy napa cabbage' },
-  { menu_item_id: 5, item_name: 'Melted Cheese Dip', price: 60, category_name: 'Sides', description: 'Creamy melted cheese for dipping meat' },
-  { menu_item_id: 6, item_name: 'Steamed Rice', price: 30, category_name: 'Sides', description: 'Freshly cooked white jasmine rice' },
-  { menu_item_id: 7, item_name: 'Red Iced Tea', price: 45, category_name: 'Drinks', description: 'Sweet and refreshing house iced tea' },
-  { menu_item_id: 8, item_name: 'Blue Lemonade', price: 50, category_name: 'Drinks', description: 'Chilled citrus drink' },
-  { menu_item_id: 9, item_name: 'Korean Soju', price: 120, category_name: 'Drinks', description: 'Original flavor distilled spirit' },
-  { menu_item_id: 10, item_name: 'Vanilla Ice Cream', price: 55, category_name: 'Desserts', description: 'Rich and creamy dessert' },
-];
+function formatPeso(amount) {
+  return `₱${Number(amount || 0).toLocaleString('en-PH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
 
 function getItemEmoji(item) {
   const cat = String(item.category_name || '').toLowerCase();
@@ -44,7 +38,7 @@ export default function TablesideOrderView({
   remainingTime = '2:00:00',
   timerState = 'normal',
   warningMinutes = 15,
-  table: _table = null,
+  table = null,
   isClosed = false,
   billingOutRequested = false,
   menu = [],
@@ -55,7 +49,7 @@ export default function TablesideOrderView({
   onRemoveFromCart,
   onPlaceOrder,
   onRequestBillOut,
-  onRequestAssistance,
+  onRequestAssistance: _onRequestAssistance = null,
   onRefreshData: _onRefreshData = null,
 }) {
   const [activeNav, setActiveNav] = useState('menu'); // 'menu' | 'orders' | 'bill'
@@ -210,8 +204,9 @@ export default function TablesideOrderView({
     }
   };
 
+  const tableId = table?.table_id ?? null;
+
   useEffect(() => {
-    const tableId = table?.table_id;
     if (!tableId || isClosed) return;
 
     let cancelled = false;
@@ -294,7 +289,7 @@ export default function TablesideOrderView({
       supabase.removeChannel(channel);
       clearInterval(poll);
     };
-  }, [table?.table_id, isClosed]);
+  }, [tableId, isClosed]);
 
   return (
     <div>
@@ -551,7 +546,11 @@ export default function TablesideOrderView({
                     onClick={() => handleOpenItemModal(item)}
                   >
                     <div className="item-image item-image--card">
-                      <span className="item-emoji">{getItemEmoji(item)}</span>
+                      {item.image ? (
+                        <img src={item.image} alt={item.item_name} />
+                      ) : (
+                        <span className="item-emoji">{getItemEmoji(item)}</span>
+                      )}
                     </div>
                     <div className="menu-card-footer">
                       <div>
@@ -861,8 +860,18 @@ export default function TablesideOrderView({
         >
           <div className="modal-body">
             <div className="item-preview">
-              <div id="item-modal-image" style={{ fontSize: '3rem', margin: '0 auto 12px', textAlign: 'center' }}>
-                {selectedItem ? getItemEmoji(selectedItem) : '🍲'}
+              <div
+                className="item-image item-image--modal"
+                id="item-modal-image"
+                style={{ margin: '0 auto 12px' }}
+              >
+                {selectedItem?.image ? (
+                  <img src={selectedItem.image} alt={selectedItem.item_name} />
+                ) : (
+                  <span className="item-emoji">
+                    {selectedItem ? getItemEmoji(selectedItem) : '🍲'}
+                  </span>
+                )}
               </div>
               <p className="item-preview-name" id="item-modal-name">
                 {selectedItem?.item_name || ''}

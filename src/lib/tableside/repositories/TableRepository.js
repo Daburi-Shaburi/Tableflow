@@ -317,13 +317,23 @@ export default class TableRepository {
    * @param {number[]} tableIds
    */
   async seatQueuePartyInDb(queueId, tableIds) {
+    const cleanTableIds = tableIds.map(Number);
     const { error } = await this.#supabase.rpc('seat_party', {
       p_queue_id: Number(queueId),
-      p_table_ids: tableIds.map(Number),
+      p_table_ids: cleanTableIds,
     });
 
     if (error) {
       throw new Error(error.message || 'Failed to seat queue party.');
+    }
+
+    if (cleanTableIds.length > 0) {
+      await this.#supabase
+        .from('tbl_Order')
+        .update({ status: 'Completed' })
+        .in('table_id', cleanTableIds)
+        .eq('order_type', 'Initial')
+        .eq('status', 'Pending');
     }
   }
 

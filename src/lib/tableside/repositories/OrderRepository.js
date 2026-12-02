@@ -136,14 +136,12 @@ export default class OrderRepository {
       }
     }
 
-    // First order in the current sitting is 'Initial'; subsequent orders in this sitting are 'Add-on'
-    let resolvedOrderType = orderType;
-    if (!resolvedOrderType || (resolvedOrderType !== 'Initial' && resolvedOrderType !== 'Add-on')) {
-      const existingInSession = await this.getOrdersBySession(tableId, sessionId);
-      resolvedOrderType = existingInSession.length === 0 ? 'Initial' : 'Add-on';
-    }
+    // Tableside orders are 'Add-on'; 'Initial' is reserved for the initial 199 queue order
+    const resolvedOrderType = orderType === 'Initial' ? 'Initial' : 'Add-on';
 
     const createdOn = new Date().toISOString();
+    const initialStatus =
+      resolvedOrderType === 'Initial' && Number(tableId) ? 'Completed' : 'Pending';
 
     // 1. Insert into tbl_Order with table_id (and session_id if column exists)
     let orderInsert = await this.#supabase
@@ -152,7 +150,7 @@ export default class OrderRepository {
         table_id: Number(tableId),
         session_id: String(sessionId),
         order_type: resolvedOrderType,
-        status: 'Pending',
+        status: initialStatus,
         created_on: createdOn,
       })
       .select()
@@ -164,7 +162,7 @@ export default class OrderRepository {
         .insert({
           table_id: Number(tableId),
           order_type: resolvedOrderType,
-          status: 'Pending',
+          status: initialStatus,
           created_on: createdOn,
         })
         .select()
