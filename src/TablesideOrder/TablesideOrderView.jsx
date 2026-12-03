@@ -13,6 +13,11 @@ const DEFAULT_CATEGORIES = [
   { id: 'Desserts', label: 'Desserts', icon: '#icon-dessert' },
 ];
 
+const ASSISTANCE_REASONS = [
+  'Gas / Burner Refill',
+  'Other',
+];
+
 function formatPeso(amount) {
   return `₱${Number(amount || 0).toLocaleString('en-PH', {
     minimumFractionDigits: 2,
@@ -49,7 +54,7 @@ export default function TablesideOrderView({
   onRemoveFromCart,
   onPlaceOrder,
   onRequestBillOut,
-  onRequestAssistance: _onRequestAssistance = null,
+  onRequestAssistance = null,
   onRefreshData: _onRefreshData = null,
 }) {
   const [activeNav, setActiveNav] = useState('menu'); // 'menu' | 'orders' | 'bill'
@@ -60,6 +65,10 @@ export default function TablesideOrderView({
   const [selectedItem, setSelectedItem] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [assistReason, setAssistReason] = useState(ASSISTANCE_REASONS[0]);
+  const [assistCustomReason, setAssistCustomReason] = useState('');
+  const [assistError, setAssistError] = useState('');
+  const [submittingAssist, setSubmittingAssist] = useState(false);
   const pendingAssistanceIdsRef = useRef(new Set());
 
   // Active menu items strictly from DB (no fake placeholder menu)
@@ -164,43 +173,63 @@ export default function TablesideOrderView({
   };
 
   const handleRequestAssistance = async () => {
+    if (submittingAssist) return;
+
+    const finalReason =
+      assistReason === 'Other' ? assistCustomReason.trim() : assistReason;
+
+    if (!finalReason) {
+      setAssistError('Please enter your reason for requesting assistance.');
+      return;
+    }
+
+    setAssistError('');
+    setSubmittingAssist(true);
     try {
-      if (!table?.table_id) {
-        alert('Table information not found.');
-        return;
+      if (onRequestAssistance) {
+        const result = await onRequestAssistance(finalReason);
+        if (!result) {
+          setActiveModal(null);
+          return;
+        }
+        if (result?.request_id !== undefined && result?.request_id !== null) {
+          pendingAssistanceIdsRef.current.add(result.request_id);
+        }
+      } else {
+        if (!table?.table_id) {
+          alert('Table information not found.');
+          return;
+        }
+
+        const { data: insertedRequest, error } = await supabase
+          .from('tbl_AssistanceRequest')
+          .insert({
+            table_id: table.table_id,
+            request_type: finalReason,
+            status: 'Pending',
+          })
+          .select('request_id')
+          .single();
+
+        if (error) {
+          console.error(error);
+          alert(error.message || 'Unable to send assistance request.');
+          return;
+        }
+
+        if (insertedRequest?.request_id !== undefined && insertedRequest?.request_id !== null) {
+          pendingAssistanceIdsRef.current.add(insertedRequest.request_id);
+        }
       }
 
-      const { data: insertedRequest, error } = await supabase
-        .from('tbl_AssistanceRequest')
-        .insert({
-          table_id: table.table_id,
-          request_type: 'Assistance',
-          status: 'Pending',
-        })
-        .select('request_id')
-        .single();
-
-      if (error) {
-        console.error(error);
-
-        alert(
-          error.message || 'Unable to send assistance request.'
-        );
-
-        return;
-      }
-
-      if (insertedRequest?.request_id !== undefined && insertedRequest?.request_id !== null) {
-        pendingAssistanceIdsRef.current.add(insertedRequest.request_id);
-      }
-
+      setAssistReason(ASSISTANCE_REASONS[0]);
+      setAssistCustomReason('');
       setActiveModal('assist-done');
     } catch (err) {
       console.error(err);
-
-      alert(
-        'Network error while requesting assistance.'
-      );
+      alert('Network error while requesting assistance.');
+    } finally {
+      setSubmittingAssist(false);
     }
   };
 
@@ -1046,23 +1075,71 @@ export default function TablesideOrderView({
             <h2 className="modal-title" id="assist-ask-title">
               Request Assistance
             </h2>
-            <p className="modal-text">Do you need assistance at Table {tableNumber}?</p>
+            <p className="modal-text">
+              How can our staff help you at Table {tableNumber}?
+            </p>
+
+            <div className="assist-reasons" role="radiogroup" aria-label="Assistance reason">
+              {ASSISTANCE_REASONS.map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  role="radio"
+                  aria-checked={assistReason === reason}
+                  className={`assist-reason-btn ${
+                    assistReason === reason ? 'assist-reason-btn--active' : ''
+                  }`}
+                  onClick={() => {
+                    setAssistReason(reason);
+                    setAssistError('');
+                  }}
+                >
+                  {reason}
+                </button>
+              ))}
+            </div>
+
+            {assistReason === 'Other' && (
+              <input
+                type="text"
+                className="assist-custom-input"
+                maxLength={120}
+                placeholder="Tell us what you need..."
+                value={assistCustomReason}
+                onChange={(e) => {
+                  setAssistCustomReason(e.target.value);
+                  if (assistError) setAssistError('');
+                }}
+              />
+            )}
+
+            {assistError && (
+              <p className="assist-error" role="alert">
+                {assistError}
+              </p>
+            )}
+
             <div className="modal-buttons">
               <button
                 type="button"
                 className="button button--outline"
                 id="assist-no-button"
-                onClick={() => setActiveModal(null)}
+                disabled={submittingAssist}
+                onClick={() => {
+                  setAssistError('');
+                  setActiveModal(null);
+                }}
               >
-                No, I&apos;m Good
+                Cancel
               </button>
               <button
                 type="button"
                 className="button button--primary"
                 id="assist-yes-button"
+                disabled={submittingAssist}
                 onClick={handleRequestAssistance}
               >
-                Yes, Request Assistance
+                {submittingAssist ? 'Sending...' : 'Send Request'}
               </button>
             </div>
           </div>

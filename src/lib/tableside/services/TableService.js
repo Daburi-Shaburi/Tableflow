@@ -93,6 +93,37 @@ export default class TableService {
   }
 
   /**
+   * Soft-deletes an existing restaurant table while preserving historical orders/transactions.
+   * Role required: Owner.
+   * Business rule: Cannot remove a table that is OCCUPIED.
+   *
+   * @param {Object} actor - Verified staff actor from RoleGuard.
+   * @param {number} tableId
+   */
+  async deleteTable(actor, tableId) {
+    this.#roleGuard.assertCanManageTables(actor);
+
+    const numId = parseInt(tableId, 10);
+    if (!numId || Number.isNaN(numId)) {
+      throw new TableAccessError('Invalid table ID provided.', 400);
+    }
+
+    const table = await this.#tableRepo.findById(numId);
+    if (!table) {
+      throw new TableAccessError('Table not found.', 404);
+    }
+
+    if (table.isOccupied()) {
+      throw new TableAccessError(
+        `Cannot remove Table ${table.getTableNumber()} while it is OCCUPIED.`,
+        409
+      );
+    }
+
+    await this.#tableRepo.softDelete(numId);
+  }
+
+  /**
    * Opens a table (AVAILABLE -> OCCUPIED) and starts a brand-new customer session.
    * Role required: Front Desk.
    *

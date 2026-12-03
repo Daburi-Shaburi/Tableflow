@@ -797,6 +797,65 @@ body {
   color: var(--color-text-dark);
 }
 
+.assist-reasons {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.assist-reason-btn {
+  min-height: 44px;
+  padding: 10px 12px;
+  background-color: var(--color-white);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  font-family: var(--font-main);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-text-dark);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.assist-reason-btn:hover {
+  background-color: var(--color-peach);
+  border-color: var(--color-primary);
+}
+
+.assist-reason-btn--active,
+.assist-reason-btn--active:hover {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-white);
+  box-shadow: 0 3px 8px rgba(107, 33, 22, 0.22);
+}
+
+.assist-custom-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  background-color: var(--color-white);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  font-family: var(--font-main);
+  font-size: 0.95rem;
+  color: var(--color-text-dark);
+}
+
+.assist-custom-input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(155, 71, 51, 0.18);
+}
+
+.assist-error {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #c0392b;
+}
+
 .modal-buttons {
   display: flex;
   justify-content: center;

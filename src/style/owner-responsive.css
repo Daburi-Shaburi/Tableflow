@@ -50,7 +50,7 @@
   .segmented-btn { font-size: 0.8rem; gap: 6px; padding: 6px; }
   .segmented-btn .icon { display: none; }
   .owner-page .summary-item { flex: 1 1 100%; }
-  .owner-page .table-cards { grid-template-columns: repeat(2, 1fr); }
+  .owner-page .table-cards { grid-template-columns: 1fr; }
   .report-actions { width: 100%; }
   .report-actions .button { flex: 1; }
   .info-list > div { flex-direction: column; align-items: flex-start; gap: 6px; }

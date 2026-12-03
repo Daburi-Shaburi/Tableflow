@@ -4,6 +4,7 @@ import { use, useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '../../../lib/supabase/client';
 import TablesideOrderView from '../../../TablesideOrder/TablesideOrderView';
 import TableSession from '../../../lib/tableside/models/TableSession';
+import { parseUtcTimestamp } from '../../../lib/manilaDate';
 
 const WARNING_MINUTES = 15;
 const DEFAULT_LIMIT_MINUTES = 120;
@@ -312,8 +313,8 @@ export default function CustomerTablesidePage({ params }) {
     }
   };
 
-  // Send server-validated, rate-limited assistance request
-  const handleRequestAssistance = async () => {
+  // Send server-validated, rate-limited assistance request with customer's reason
+  const handleRequestAssistance = async (reason = '') => {
     if (!session || !tableData?.isOccupied) {
       await loadData();
       return false;
@@ -323,7 +324,10 @@ export default function CustomerTablesidePage({ params }) {
       const res = await fetch(`/api/tableside/${token}/assistance`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: session.getSessionId() }),
+        body: JSON.stringify({
+          sessionId: session.getSessionId(),
+          reason: String(reason || '').trim(),
+        }),
       });
 
       const result = await res.json().catch(() => ({}));
@@ -335,7 +339,7 @@ export default function CustomerTablesidePage({ params }) {
         return false;
       }
 
-      return true;
+      return result.request || true;
     } catch (err) {
       console.error('Assistance request error:', err);
       showToast('Network error while requesting assistance.');
@@ -600,12 +604,18 @@ export default function CustomerTablesidePage({ params }) {
   }
 
   // 4. Table is OCCUPIED: compute live remaining dining time from tbl_Table.start_time
+  //    (paused at billing_out_at once Billing Out has been requested)
   const limitMin =
     tableData.table.dining_time_limit > 0
       ? tableData.table.dining_time_limit
       : DEFAULT_LIMIT_MINUTES;
-  const remainingMs = tableData.table.start_time
-    ? new Date(tableData.table.start_time).getTime() + limitMin * 60000 - now
+  const startDate = parseUtcTimestamp(tableData.table.start_time);
+  const pausedDate = tableData.table.billing_out_ping
+    ? parseUtcTimestamp(tableData.table.billing_out_at)
+    : null;
+  const effectiveNow = pausedDate ? pausedDate.getTime() : now;
+  const remainingMs = startDate
+    ? startDate.getTime() + limitMin * 60000 - effectiveNow
     : limitMin * 60000;
   const remainingTime = formatRemaining(remainingMs);
   const timerState =

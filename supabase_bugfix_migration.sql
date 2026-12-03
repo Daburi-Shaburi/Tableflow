@@ -31,3 +31,14 @@ WHERE "token" IS NULL;
 
 CREATE INDEX IF NOT EXISTS "idx_tbl_table_token" ON "tbl_Table" ("token");
 CREATE INDEX IF NOT EXISTS "idx_tbl_order_session_id" ON "tbl_Order" ("table_id", "session_id");
+
+-- 4. Enable soft-delete on tbl_Table so removing a table preserves past transactions, orders, and queues
+ALTER TABLE "tbl_Table"
+ADD COLUMN IF NOT EXISTS "deleted_at" TIMESTAMPTZ DEFAULT NULL;
+
+CREATE INDEX IF NOT EXISTS "idx_tbl_table_deleted_at"
+  ON "tbl_Table" ("deleted_at");
+
+-- 5. Store customer assistance reason on tbl_AssistanceRequest (without violating request_type CHECK constraint)
+ALTER TABLE "tbl_AssistanceRequest"
+ADD COLUMN IF NOT EXISTS "reason" TEXT DEFAULT NULL;

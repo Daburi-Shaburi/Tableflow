@@ -4,6 +4,7 @@ import '../../style/frontdesk.css';
 import '../../style/waiter.css';
 import '../../style/waiter-responsive.css';
 import { useStaffHeader } from '../Shared/useStaffHeader';
+import { formatManilaTime } from '../../lib/manilaDate';
 
 export default function WaiterDashboard({ user, onLogout }) {
   const { currentTime, firstName } = useStaffHeader(user, 'Waiter');
@@ -14,26 +15,21 @@ export default function WaiterDashboard({ user, onLogout }) {
 
   const loadWaiterData = useCallback(async () => {
     try {
-      const [{ data: orders, error: orderError }, { data: requests, error: requestError }] =
-        await Promise.all([
-          supabase
-            .from('tbl_Order')
-            .select('*, tbl_Table ( table_number )')
-            .in('order_type', ['Initial', 'Add-on'])
-            .eq('status', 'Pending')
-            .order('created_on', { ascending: true }),
-          supabase
-            .from('tbl_AssistanceRequest')
-            .select('*, tbl_Table ( table_number )')
-            .eq('status', 'Pending')
-            .order('created_at', { ascending: true }),
-        ]);
+      const [{ data: orders, error: orderError }, assistRes] = await Promise.all([
+        supabase
+          .from('tbl_Order')
+          .select('*, tbl_Table ( table_number )')
+          .in('order_type', ['Initial', 'Add-on'])
+          .eq('status', 'Pending')
+          .order('created_on', { ascending: true }),
+        fetch('/api/waiter/assistance', { cache: 'no-store' }),
+      ]);
 
       if (orderError) console.error('Waiter orders load error:', orderError);
-      if (requestError) console.error('Waiter assistance load error:', requestError);
+      const assistJson = assistRes.ok ? await assistRes.json().catch(() => ({})) : {};
 
       setAddonOrders(orders || []);
-      setAssistanceRequests(requests || []);
+      setAssistanceRequests(Array.isArray(assistJson.requests) ? assistJson.requests : []);
     } catch (err) {
       console.error(err);
     }
@@ -43,22 +39,19 @@ export default function WaiterDashboard({ user, onLogout }) {
     let ignore = false;
     async function init() {
       try {
-        const [{ data: orders }, { data: requests }] = await Promise.all([
+        const [{ data: orders }, assistRes] = await Promise.all([
           supabase
             .from('tbl_Order')
             .select('*, tbl_Table ( table_number )')
             .in('order_type', ['Initial', 'Add-on'])
             .eq('status', 'Pending')
             .order('created_on', { ascending: true }),
-          supabase
-            .from('tbl_AssistanceRequest')
-            .select('*, tbl_Table ( table_number )')
-            .eq('status', 'Pending')
-            .order('created_at', { ascending: true }),
+          fetch('/api/waiter/assistance', { cache: 'no-store' }),
         ]);
+        const assistJson = assistRes.ok ? await assistRes.json().catch(() => ({})) : {};
         if (!ignore) {
           setAddonOrders(orders || []);
-          setAssistanceRequests(requests || []);
+          setAssistanceRequests(Array.isArray(assistJson.requests) ? assistJson.requests : []);
         }
       } catch (err) {
         if (!ignore) console.error(err);
@@ -327,7 +320,7 @@ export default function WaiterDashboard({ user, onLogout }) {
                 Tables Needing Assistance
               </div>
               <span className="pill" id="assistance-count">
-                {assistanceRequests.length} tables
+                {assistanceRequests.length} {assistanceRequests.length === 1 ? 'request' : 'requests'}
               </span>
             </div>
             <p className="panel-hint">
@@ -335,32 +328,43 @@ export default function WaiterDashboard({ user, onLogout }) {
             </p>
             <div id="assistance-list">
               {assistanceRequests.length === 0 ? (
-                <p>No assistance requests.</p>
+                <div className="empty-state">
+                  <span className="empty-icon">
+                    <svg className="icon">
+                      <use href="#icon-bell" />
+                    </svg>
+                  </span>
+                  <p>No assistance requests right now.</p>
+                </div>
               ) : (
                 assistanceRequests.map((request) => (
                   <div
                     key={request.request_id}
-                    className="card"
-                    style={{
-                      border: '1px solid #ddd',
-                      borderRadius: '10px',
-                      padding: '12px',
-                      marginBottom: '10px',
-                      background: '#fff',
-                    }}
+                    className="row-item row-item--warning assist-row"
                   >
-                    <h4>Table {request.tbl_Table?.table_number ?? request.table_id}</h4>
+                    <span className="row-icon">
+                      <svg className="icon">
+                        <use href="#icon-bell" />
+                      </svg>
+                    </span>
 
-                    <p>
-                      <strong>Request:</strong> {request.request_type}
-                    </p>
-
-                    <p>
-                      <strong>Status:</strong> {request.status}
-                    </p>
+                    <div className="row-sub">
+                      <div className="assist-row-head">
+                        <span className="row-name">
+                          Table {request.tbl_Table?.table_number ?? request.table_id}
+                        </span>
+                        <span className="assist-reason-tag">
+                          {request.reason || request.request_type || 'General Assistance'}
+                        </span>
+                      </div>
+                      <p className="row-meta">
+                        Requested at {formatManilaTime(request.created_at)}
+                      </p>
+                    </div>
 
                     <button
-                      className="button button--primary"
+                      type="button"
+                      className="button button--primary button--small"
                       onClick={async () => {
                         const attendedByUserId = user?.id ?? user?.user_id ?? null;
                         const { error } = await supabase
@@ -382,6 +386,9 @@ export default function WaiterDashboard({ user, onLogout }) {
                         loadWaiterData();
                       }}
                     >
+                      <svg className="icon">
+                        <use href="#icon-check" />
+                      </svg>
                       Resolve
                     </button>
                   </div>

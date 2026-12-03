@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase/client';
 import { TABLE_STATUS } from '../../../lib/tableside/models/Table';
+import { parseUtcTimestamp } from '../../../lib/manilaDate';
 
 const TABLE = 'tbl_Table';
 export const WARNING_MINUTES = 15; // "Almost out of time" starts at 15 minutes left
@@ -16,11 +17,22 @@ export function getTableState(table, now) {
   }
 
   const limitMin = table.dining_time_limit > 0 ? table.dining_time_limit : DEFAULT_LIMIT_MINUTES;
-  const remainingMs = table.start_time
-    ? new Date(table.start_time).getTime() + limitMin * 60000 - now
+  const startDate = parseUtcTimestamp(table.start_time);
+
+  // Pause the countdown timer while the table is in Billing out state
+  if (table.billing_out_ping) {
+    const pausedDate = parseUtcTimestamp(table.billing_out_at);
+    const effectiveNow = pausedDate ? pausedDate.getTime() : now;
+    const remainingMs = startDate
+      ? startDate.getTime() + limitMin * 60000 - effectiveNow
+      : null;
+    return { state: 'billing', remainingMs };
+  }
+
+  const remainingMs = startDate
+    ? startDate.getTime() + limitMin * 60000 - now
     : null;
 
-  if (table.billing_out_ping) return { state: 'billing', remainingMs };
   if (remainingMs === null) return { state: 'occupied', remainingMs };
   if (remainingMs <= 0) return { state: 'expired', remainingMs };
   if (remainingMs <= WARNING_MINUTES * 60000) return { state: 'warning', remainingMs };

@@ -185,18 +185,28 @@
 /* ---------- table configuration ---------- */
 .owner-page .summary-strip { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
 .owner-page .summary-item { display: flex; align-items: center; gap: 14px; padding: 14px 20px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-card); min-width: 220px; }
-.owner-page .table-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
-.owner-page .table-card { position: relative; padding: 18px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-card); display: flex; align-items: center; gap: 14px; min-height: 90px; }
-.owner-page .table-card-info { display: flex; flex-direction: column; gap: 4px; }
+.owner-page .table-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: 16px; }
+.owner-page .table-card { position: relative; padding: 18px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-card); display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+.owner-page .table-card-top { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.owner-page .table-card-info { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 0; }
+.owner-page .table-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .owner-page .table-card-icon { width: 44px; height: 44px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); border-radius: 12px; flex: none; }
 .owner-page .table-card-icon .icon { width: 24px; height: 24px; }
 .owner-page .table-card-name { font-size: 1.05rem; font-weight: 700; color: var(--brand-dark); }
+.owner-page .table-status-pill { font-size: 0.7rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+.owner-page .table-status-pill--available { background: #dcfce7; color: #15803d; }
+.owner-page .table-status-pill--occupied { background: #fee2e2; color: #b91c1c; }
 .owner-page .table-card-seats { font-size: 0.88rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .owner-page .table-card-seats .icon { width: 15px; height: 15px; }
-.owner-page .table-card-delete { position: absolute; bottom: 12px; right: 12px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 6px; border: 1px solid #fecaca; background: #fff5f5; color: #dc2626; cursor: pointer; transition: all 0.15s ease; padding: 0; }
-.owner-page .table-card-delete:hover { background: #dc2626; color: #fff; border-color: #dc2626; }
+.owner-page .table-card-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.owner-page .table-card-btn { height: 32px; padding: 0 11px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border-radius: 8px; border: 1px solid #ebd9c3; background: #fff9f2; color: var(--brand-dark); font-family: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: all 0.15s ease; }
+.owner-page .table-card-btn .icon { width: 14px; height: 14px; color: var(--brand); }
+.owner-page .table-card-btn:hover:not(:disabled) { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+.owner-page .table-card-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+.owner-page .table-card-delete { position: static; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; border: 1px solid #fecaca; background: #fff5f5; color: #dc2626; cursor: pointer; transition: all 0.15s ease; padding: 0; }
+.owner-page .table-card-delete:hover:not(:disabled) { background: #dc2626; color: #fff; border-color: #dc2626; }
+.owner-page .table-card-delete:disabled { opacity: 0.42; cursor: not-allowed; }
 .owner-page .table-card-delete .icon { width: 15px; height: 15px; }
-.owner-page .table-card .button { margin-top: 8px; width: 100%; }
 
 /* ---------- backup ---------- */
 .backup-settings { display: grid; gap: 18px; }

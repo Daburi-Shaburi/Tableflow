@@ -157,6 +157,14 @@ button { font-family: inherit; touch-action: manipulation; }
 .row-item--warning:hover { background: #fff0d9; border-color: var(--warning); }
 .row-item--warning .row-icon { background: #ffe6bf; color: var(--warning); }
 
+.assist-row { flex-wrap: wrap; }
+.assist-row-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.assist-reason-tag {
+  display: inline-flex; align-items: center; padding: 3px 10px;
+  border-radius: 999px; background: #fff; border: 1px solid #f0c987;
+  font-size: 0.8rem; font-weight: 700; color: #8a4a00;
+}
+
 /* ---------- BUTTONS ---------- */
 .button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;

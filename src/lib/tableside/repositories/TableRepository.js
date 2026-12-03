@@ -42,11 +42,13 @@ export default class TableRepository {
     // 3. Resolve active session ID & billing-out ping when OCCUPIED; clear when AVAILABLE
     let currentSessionId = null;
     let billingOutPing = Boolean(row.billing_out_ping);
+    let billingOutAt = row.billing_out_at || null;
 
     if (status === TABLE_STATUS.AVAILABLE) {
       if (state.sessions[key] || state.billingPings[key]) {
         LocalStateStore.clearSession(numId);
       }
+      billingOutAt = null;
     } else {
       if (row.current_session_id) {
         currentSessionId = String(row.current_session_id);
@@ -77,6 +79,13 @@ export default class TableRepository {
       const ping = state.billingPings[key];
       if (ping && ping.sessionId === currentSessionId) {
         billingOutPing = true;
+        if (!billingOutAt && ping.requestedAt) {
+          billingOutAt = ping.requestedAt;
+        }
+      } else if (billingOutPing && !billingOutAt) {
+        // Freeze timestamp once when billing_out_ping is already active in DB
+        billingOutAt = new Date().toISOString();
+        LocalStateStore.setBillingPing(numId, currentSessionId);
       }
     }
 
@@ -91,11 +100,12 @@ export default class TableRepository {
       diningTimeLimit: row.dining_time_limit ?? 120,
       queueId: row.queue_id ?? null,
       billingOutPing,
+      billingOutAt,
     });
   }
 
   /**
-   * Finds a table by its unique public URL token.
+   * Finds an active (non-deleted) table by its unique public URL token.
    * @param {string} token
    * @returns {Promise<Table|null>}
    */
@@ -104,11 +114,22 @@ export default class TableRepository {
     const cleanToken = String(token).trim();
 
     try {
-      const { data, error } = await this.#supabase
+      let { data, error } = await this.#supabase
         .from('tbl_Table')
         .select('*')
         .eq('token', cleanToken)
+        .is('deleted_at', null)
         .maybeSingle();
+
+      if (error && (error.code === '42703' || String(error.message || '').includes('deleted_at'))) {
+        const retry = await this.#supabase
+          .from('tbl_Table')
+          .select('*')
+          .eq('token', cleanToken)
+          .maybeSingle();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (!error && data) {
         return this.#hydrateRow(data);
@@ -122,7 +143,7 @@ export default class TableRepository {
   }
 
   /**
-   * Finds a table by its primary key table_id.
+   * Finds an active (non-deleted) table by its primary key table_id.
    * @param {number} tableId
    * @returns {Promise<Table|null>}
    */
@@ -130,25 +151,46 @@ export default class TableRepository {
     const numId = parseInt(tableId, 10);
     if (!numId || Number.isNaN(numId)) return null;
 
-    const { data, error } = await this.#supabase
+    let { data, error } = await this.#supabase
       .from('tbl_Table')
       .select('*')
       .eq('table_id', numId)
+      .is('deleted_at', null)
       .maybeSingle();
+
+    if (error && (error.code === '42703' || String(error.message || '').includes('deleted_at'))) {
+      const retry = await this.#supabase
+        .from('tbl_Table')
+        .select('*')
+        .eq('table_id', numId)
+        .maybeSingle();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error || !data) return null;
     return this.#hydrateRow(data);
   }
 
   /**
-   * Retrieves all tables ordered by table_number.
+   * Retrieves all active (non-deleted) tables ordered by table_number.
    * @returns {Promise<Table[]>}
    */
   async findAll() {
-    const { data, error } = await this.#supabase
+    let { data, error } = await this.#supabase
       .from('tbl_Table')
       .select('*')
+      .is('deleted_at', null)
       .order('table_number', { ascending: true });
+
+    if (error && (error.code === '42703' || String(error.message || '').includes('deleted_at'))) {
+      const retry = await this.#supabase
+        .from('tbl_Table')
+        .select('*')
+        .order('table_number', { ascending: true });
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       throw new Error(`Failed to load tables: ${error.message}`);
@@ -300,7 +342,10 @@ export default class TableRepository {
         savedRow.start_time || table.getStartTime()
       );
       if (table.hasBillingOutPing()) {
-        LocalStateStore.setBillingPing(numId, table.getCurrentSessionId(), paymentMethod);
+        const existingPing = LocalStateStore.getBillingPing(numId, table.getCurrentSessionId());
+        if (!existingPing) {
+          LocalStateStore.setBillingPing(numId, table.getCurrentSessionId(), paymentMethod);
+        }
       } else {
         LocalStateStore.clearBillingPing(numId);
       }
@@ -357,6 +402,57 @@ export default class TableRepository {
     }
 
     return this.#hydrateRow(data);
+  }
+
+  /**
+   * Soft-deletes a table by setting deleted_at so historical transactions, orders,
+   * and queue records remain intact.
+   * @param {number} tableId
+   */
+  async softDelete(tableId) {
+    const numId = Number(tableId);
+    const nowIso = new Date().toISOString();
+
+    let res = await this.#supabase
+      .from('tbl_Table')
+      .update({
+        deleted_at: nowIso,
+        table_status: TABLE_STATUS.AVAILABLE,
+        is_active: false,
+        billing_out_ping: false,
+        queue_id: null,
+        start_time: null,
+        current_session_id: null,
+      })
+      .eq('table_id', numId);
+
+    // Retry without optional current_session_id if only deleted_at exists
+    if (res.error && String(res.error.message || '').includes('current_session_id')) {
+      res = await this.#supabase
+        .from('tbl_Table')
+        .update({
+          deleted_at: nowIso,
+          table_status: TABLE_STATUS.AVAILABLE,
+          is_active: false,
+          billing_out_ping: false,
+          queue_id: null,
+          start_time: null,
+        })
+        .eq('table_id', numId);
+    }
+
+    if (res.error) {
+      const missingCol =
+        res.error.code === '42703' || String(res.error.message || '').includes('deleted_at');
+      if (missingCol) {
+        throw new Error(
+          'Soft-delete is not enabled yet. Please run supabase_bugfix_migration.sql in Supabase first.'
+        );
+      }
+      throw new Error(`Failed to remove table: ${res.error.message}`);
+    }
+
+    LocalStateStore.deleteTable(numId);
   }
 
   /**

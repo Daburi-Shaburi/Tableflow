@@ -4,12 +4,12 @@ import path from 'path';
 const STATE_FILE = path.join(process.cwd(), '.tableside-state.json');
 
 // In-memory fallback for read-only serverless filesystems (e.g. Vercel)
-let MEMORY_STATE = { tokens: {}, sessions: {}, orderSessions: {}, billingPings: {} };
+let MEMORY_STATE = { tokens: {}, sessions: {}, orderSessions: {}, billingPings: {}, assistanceReasons: {} };
 
 /**
  * Internal Repository Helper: LocalStateStore
  * Provides process-safe persistence for table QR tokens, active table session IDs,
- * order-to-session bindings, and active billing-out pings.
+ * order-to-session bindings, active billing-out pings, and assistance reasons.
  */
 export default class LocalStateStore {
   static #read() {
@@ -27,6 +27,10 @@ export default class LocalStateStore {
           billingPings:
             parsed?.billingPings && typeof parsed.billingPings === 'object'
               ? parsed.billingPings
+              : {},
+          assistanceReasons:
+            parsed?.assistanceReasons && typeof parsed.assistanceReasons === 'object'
+              ? parsed.assistanceReasons
               : {},
         };
         return MEMORY_STATE;
@@ -145,6 +149,19 @@ export default class LocalStateStore {
   static getOrderSession(orderId) {
     const state = LocalStateStore.#read();
     return state.orderSessions[String(orderId)] || null;
+  }
+
+  static setAssistanceReason(requestId, reason) {
+    if (!requestId || !reason) return;
+    const state = LocalStateStore.#read();
+    if (!state.assistanceReasons) state.assistanceReasons = {};
+    state.assistanceReasons[String(requestId)] = String(reason).trim();
+    LocalStateStore.#write(state);
+  }
+
+  static getAssistanceReasons() {
+    const state = LocalStateStore.#read();
+    return state.assistanceReasons || {};
   }
 
   static getAll() {

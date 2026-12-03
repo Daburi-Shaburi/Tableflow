@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
+import { supabase } from '../../../lib/supabase/client';
 import { TABLE_STATUS } from '../../../lib/tableside/models/Table';
 
 export default function TableConfigView({ user, isVisible }) {
@@ -8,11 +9,12 @@ export default function TableConfigView({ user, isVisible }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Add / Edit Seats Modal States
+  // Add / Edit Seats / Soft-Delete Modal States
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newCapacity, setNewCapacity] = useState('4');
   const [tableToEdit, setTableToEdit] = useState(null);
   const [editCapacity, setEditCapacity] = useState('4');
+  const [tableToDelete, setTableToDelete] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Table Link Modal States
@@ -33,7 +35,7 @@ export default function TableConfigView({ user, isVisible }) {
   // Fetch all tables via backend controller
   const fetchTables = useCallback(async () => {
     try {
-      const res = await fetch('/api/tables');
+      const res = await fetch('/api/tables', { cache: 'no-store' });
       if (!res.ok) {
         throw new Error(`Failed to load tables (Status: ${res.status})`);
       }
@@ -54,7 +56,7 @@ export default function TableConfigView({ user, isVisible }) {
     let ignore = false;
     async function load() {
       try {
-        const res = await fetch('/api/tables');
+        const res = await fetch('/api/tables', { cache: 'no-store' });
         if (!res.ok) {
           throw new Error(`Failed to load tables (Status: ${res.status})`);
         }
@@ -77,8 +79,23 @@ export default function TableConfigView({ user, isVisible }) {
 
     load();
 
+    // Real-time updates whenever Front Desk opens, closes, or updates a table
+    const channel = supabase
+      .channel('owner-tbl-table-changes')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_Table' }, () => {
+        if (!ignore) load();
+      })
+      .subscribe();
+
+    // Safety-net polling every 5 seconds in case realtime reconnects
+    const poll = setInterval(() => {
+      if (!ignore) load();
+    }, 5000);
+
     return () => {
       ignore = true;
+      supabase.removeChannel(channel);
+      clearInterval(poll);
     };
   }, [isVisible]);
 
@@ -150,6 +167,32 @@ export default function TableConfigView({ user, isVisible }) {
     } catch (err) {
       console.error('Error updating table seats:', err);
       alert(err.message || 'Failed to update table seating capacity.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Owner action: Soft-delete an AVAILABLE table (preserves past sales & order history)
+  const handleSoftDeleteTable = async () => {
+    if (!tableToDelete) return;
+
+    try {
+      setIsSubmitting(true);
+      const res = await fetch(`/api/tables/${tableToDelete.table_id}`, {
+        method: 'DELETE',
+        headers: staffHeaders,
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || 'Failed to remove table.');
+      }
+
+      setTableToDelete(null);
+      await fetchTables();
+    } catch (err) {
+      console.error('Error removing table:', err);
+      alert(err.message || 'Failed to remove table.');
     } finally {
       setIsSubmitting(false);
     }
@@ -266,69 +309,44 @@ export default function TableConfigView({ user, isVisible }) {
 
           return (
             <div key={table.table_id || table.table_number} className="table-card">
-              <div className="table-card-icon">
-                <svg className="icon"><use href="#icon-table" /></svg>
-              </div>
-              <div className="table-card-info" style={{ flex: 1 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span className="table-card-name">Table {table.table_number}</span>
-                  <span
-                    style={{
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      padding: '2px 8px',
-                      borderRadius: '999px',
-                      background: isOccupied ? '#fee2e2' : '#dcfce7',
-                      color: isOccupied ? '#b91c1c' : '#15803d',
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.04em',
-                    }}
-                  >
-                    {isOccupied ? TABLE_STATUS.OCCUPIED : TABLE_STATUS.AVAILABLE}
+              <div className="table-card-top">
+                <div className="table-card-icon">
+                  <svg className="icon"><use href="#icon-table" /></svg>
+                </div>
+                <div className="table-card-info">
+                  <div className="table-card-head">
+                    <span className="table-card-name">Table {table.table_number}</span>
+                    <span
+                      className={`table-status-pill ${
+                        isOccupied ? 'table-status-pill--occupied' : 'table-status-pill--available'
+                      }`}
+                    >
+                      {isOccupied ? TABLE_STATUS.OCCUPIED : TABLE_STATUS.AVAILABLE}
+                    </span>
+                  </div>
+                  <span className="table-card-seats">
+                    <svg className="icon"><use href="#icon-user" /></svg>
+                    {table.capacity} {Number(table.capacity) === 1 ? 'Seat' : 'Seats'}
                   </span>
                 </div>
-                <span className="table-card-seats">
-                  <svg className="icon"><use href="#icon-user" /></svg>
-                  {table.capacity} Seats
-                </span>
               </div>
 
-              {/* Action buttons: Table Link & Edit Seats (disabled when OCCUPIED) */}
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: '12px',
-                  right: '12px',
-                  display: 'flex',
-                  gap: '6px',
-                }}
-              >
+              {/* Action buttons: Table Link, Edit Seats & Remove (disabled when OCCUPIED) */}
+              <div className="table-card-actions">
                 <button
                   type="button"
+                  className="table-card-btn"
                   title={`Link for Table ${table.table_number}`}
                   aria-label={`Link for Table ${table.table_number}`}
                   onClick={() => handleOpenLinkModal(table)}
-                  style={{
-                    width: '30px',
-                    height: '30px',
-                    display: 'grid',
-                    placeItems: 'center',
-                    borderRadius: '6px',
-                    border: '1px solid #ebd9c3',
-                    background: '#fff9f2',
-                    color: 'var(--brand)',
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease',
-                    padding: 0,
-                  }}
                 >
-                  <svg className="icon" style={{ width: '16px', height: '16px' }}>
-                    <use href="#icon-link" />
-                  </svg>
+                  <svg className="icon"><use href="#icon-link" /></svg>
+                  <span>Link</span>
                 </button>
 
                 <button
                   type="button"
+                  className="table-card-btn"
                   disabled={isOccupied}
                   title={
                     isOccupied
@@ -342,24 +360,28 @@ export default function TableConfigView({ user, isVisible }) {
                       setTableToEdit(table);
                     }
                   }}
-                  style={{
-                    width: '30px',
-                    height: '30px',
-                    display: 'grid',
-                    placeItems: 'center',
-                    borderRadius: '6px',
-                    border: '1px solid #ebd9c3',
-                    background: '#fff9f2',
-                    color: 'var(--brand-dark)',
-                    opacity: isOccupied ? 0.4 : 1,
-                    cursor: isOccupied ? 'not-allowed' : 'pointer',
-                    transition: 'all 0.15s ease',
-                    padding: 0,
+                >
+                  <svg className="icon"><use href="#icon-edit" /></svg>
+                  <span>Edit</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="table-card-delete"
+                  disabled={isOccupied}
+                  title={
+                    isOccupied
+                      ? `Cannot remove Table ${table.table_number} while OCCUPIED`
+                      : `Remove Table ${table.table_number}`
+                  }
+                  aria-label={`Remove Table ${table.table_number}`}
+                  onClick={() => {
+                    if (!isOccupied) {
+                      setTableToDelete(table);
+                    }
                   }}
                 >
-                  <svg className="icon" style={{ width: '16px', height: '16px' }}>
-                    <use href="#icon-edit" />
-                  </svg>
+                  <svg className="icon"><use href="#icon-trash" /></svg>
                 </button>
               </div>
             </div>
@@ -656,6 +678,88 @@ export default function TableConfigView({ user, isVisible }) {
                 </button>
               </div>
             </form>
+          </section>
+        </div>
+      )}
+
+      {/* SOFT-DELETE TABLE CONFIRMATION MODAL */}
+      {tableToDelete && (
+        <div
+          className="modal-overlay"
+          id="modal-overlay-delete"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmitting) {
+              setTableToDelete(null);
+            }
+          }}
+        >
+          <section className="modal" id="modal-delete-table" style={{ maxWidth: '420px' }}>
+            <div className="modal-bar modal-bar--danger">
+              <svg className="icon"><use href="#icon-alert" /></svg>
+              <span>Remove Table Confirmation</span>
+              <button
+                type="button"
+                className="modal-x"
+                aria-label="Close"
+                onClick={() => !isSubmitting && setTableToDelete(null)}
+              >
+                <svg className="icon"><use href="#icon-close" /></svg>
+              </button>
+            </div>
+            <div className="modal-body" style={{ padding: '30px 24px 24px' }}>
+              <div
+                className="modal-badge modal-badge--danger"
+                style={{
+                  width: '56px',
+                  height: '56px',
+                  margin: '0 auto 8px',
+                  borderRadius: '16px',
+                  display: 'grid',
+                  placeItems: 'center',
+                }}
+              >
+                <svg className="icon" style={{ width: '32px', height: '32px' }}>
+                  <use href="#icon-table" />
+                </svg>
+              </div>
+
+              <h2 className="modal-title" style={{ fontSize: '1.25rem', letterSpacing: '0.04em' }}>
+                REMOVE TABLE {tableToDelete.table_number}?
+              </h2>
+
+              <div
+                style={{
+                  background: '#fcf6ef',
+                  border: '1px solid #ebd6c8',
+                  borderRadius: '8px',
+                  padding: '12px 14px',
+                  fontSize: '0.88rem',
+                  color: 'var(--muted)',
+                  marginTop: '6px',
+                }}
+              >
+                Table {tableToDelete.table_number} will be hidden from active service while preserving all past sales, orders, and queue history.
+              </div>
+
+              <div className="modal-buttons" style={{ marginTop: '14px' }}>
+                <button
+                  type="button"
+                  className="button button--outline"
+                  onClick={() => setTableToDelete(null)}
+                  disabled={isSubmitting}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="button button--danger"
+                  onClick={handleSoftDeleteTable}
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? 'Removing...' : 'Remove Table'}
+                </button>
+              </div>
+            </div>
           </section>
         </div>
       )}

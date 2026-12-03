@@ -47,6 +47,7 @@ export default class Table {
   #diningTimeLimit;
   #queueId;
   #billingOutPing;
+  #billingOutAt;
 
   constructor({
     id,
@@ -59,6 +60,7 @@ export default class Table {
     diningTimeLimit = 120,
     queueId = null,
     billingOutPing = false,
+    billingOutAt = null,
   }) {
     this.#id = Number(id);
     this.#tableNumber = Number(tableNumber);
@@ -80,6 +82,8 @@ export default class Table {
         : null;
     this.#billingOutPing =
       this.#status === TABLE_STATUS.OCCUPIED ? Boolean(billingOutPing) : false;
+    this.#billingOutAt =
+      this.#billingOutPing && billingOutAt ? String(billingOutAt) : null;
   }
 
   getId() {
@@ -122,6 +126,10 @@ export default class Table {
     return this.#billingOutPing;
   }
 
+  getBillingOutAt() {
+    return this.#billingOutAt;
+  }
+
   isOccupied() {
     return this.#status === TABLE_STATUS.OCCUPIED;
   }
@@ -145,18 +153,23 @@ export default class Table {
     this.#startTime = startTime || new Date().toISOString();
     this.#queueId = queueId !== null && queueId !== undefined ? Number(queueId) : null;
     this.#billingOutPing = false;
+    this.#billingOutAt = null;
 
     return this.#currentSessionId;
   }
 
   /**
    * Triggers a billing-out ping for an OCCUPIED table without changing its database status.
+   * Freezes the billingOutAt timestamp on first trigger so the dining timer pauses.
    */
   pingBillingOut() {
     if (!this.isOccupied()) {
       throw new Error('Cannot ping billing out for a table that is not OCCUPIED.');
     }
     this.#billingOutPing = true;
+    if (!this.#billingOutAt) {
+      this.#billingOutAt = new Date().toISOString();
+    }
   }
 
   /**
@@ -169,6 +182,7 @@ export default class Table {
     this.#startTime = null;
     this.#queueId = null;
     this.#billingOutPing = false;
+    this.#billingOutAt = null;
   }
 
   setToken(token) {
@@ -192,6 +206,7 @@ export default class Table {
       queue_id: this.#queueId,
       is_occupied: this.isOccupied(),
       billing_out_ping: this.#billingOutPing,
+      billing_out_at: this.#billingOutAt,
     };
   }
 }

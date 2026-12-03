@@ -33,3 +33,32 @@ export async function PATCH(request, { params }) {
     );
   }
 }
+
+/**
+ * DELETE /api/tables/[id] - Thin controller: soft-deletes a table (Owner only; rejects if OCCUPIED).
+ */
+export async function DELETE(request, { params }) {
+  try {
+    const { id } = await params;
+    const { tableService, roleGuard } = createTableManagementContext();
+
+    const actor = await roleGuard.authenticateRequest(request);
+    await tableService.deleteTable(actor, id);
+
+    return NextResponse.json({
+      message: 'Table removed while preserving past sales and order history.',
+    });
+  } catch (err) {
+    if (err instanceof TableAccessError) {
+      return NextResponse.json(
+        { message: err.message },
+        { status: err.getStatusCode() }
+      );
+    }
+    console.error('Error in DELETE /api/tables/[id]:', err);
+    return NextResponse.json(
+      { message: err.message || 'Unable to remove table.' },
+      { status: 500 }
+    );
+  }
+}

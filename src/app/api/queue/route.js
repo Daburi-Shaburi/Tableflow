@@ -249,13 +249,23 @@ export async function POST(request) {
         );
       }
 
-      const { data: tables } = await supabase
+      let tablesRes = await supabase
         .from('tbl_Table')
-        .select('table_id, capacity, table_status, start_time, dining_time_limit');
+        .select('table_id, capacity, table_status, start_time, dining_time_limit')
+        .is('deleted_at', null);
+
+      if (
+        tablesRes.error &&
+        (tablesRes.error.code === '42703' || String(tablesRes.error.message || '').includes('deleted_at'))
+      ) {
+        tablesRes = await supabase
+          .from('tbl_Table')
+          .select('table_id, capacity, table_status, start_time, dining_time_limit');
+      }
 
       const waitTime = estimateWaitTime({
         pax: numPax,
-        tables: tables || [],
+        tables: tablesRes.data || [],
         waitingPartiesAhead,
       });
 
