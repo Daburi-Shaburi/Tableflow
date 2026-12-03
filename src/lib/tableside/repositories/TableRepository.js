@@ -338,21 +338,25 @@ export default class TableRepository {
   }
 
   /**
-   * Deletes a table by ID.
+   * Updates a table's seating capacity by ID.
    * @param {number} tableId
+   * @param {number} capacity
+   * @returns {Promise<Table>}
    */
-  async delete(tableId) {
+  async updateCapacity(tableId, capacity) {
     const numId = Number(tableId);
-    const { error } = await this.#supabase
+    const { data, error } = await this.#supabase
       .from('tbl_Table')
-      .delete()
-      .eq('table_id', numId);
+      .update({ capacity: Number(capacity) })
+      .eq('table_id', numId)
+      .select()
+      .single();
 
-    if (error) {
-      throw new Error(`Failed to delete table: ${error.message}`);
+    if (error || !data) {
+      throw new Error(error?.message || 'Failed to update table seating capacity.');
     }
 
-    LocalStateStore.deleteTable(numId);
+    return this.#hydrateRow(data);
   }
 
   /**

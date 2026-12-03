@@ -2,17 +2,23 @@ import { NextResponse } from 'next/server';
 import { createTableManagementContext, TableAccessError } from '../../../../lib/tableside';
 
 /**
- * DELETE /api/tables/[id] - Thin controller: deletes a table (Owner only; rejects if OCCUPIED).
+ * PATCH /api/tables/[id] - Thin controller: updates a table's seating capacity (Owner only; rejects if OCCUPIED).
  */
-export async function DELETE(request, { params }) {
+export async function PATCH(request, { params }) {
   try {
     const { id } = await params;
+    const body = await request.json().catch(() => ({}));
     const { tableService, roleGuard } = createTableManagementContext();
 
     const actor = await roleGuard.authenticateRequest(request);
-    await tableService.deleteTable(actor, id);
+    const updated = await tableService.updateTableCapacity(actor, id, {
+      capacity: body.capacity,
+    });
 
-    return NextResponse.json({ message: 'Table deleted successfully.' });
+    return NextResponse.json({
+      message: 'Table seating capacity updated successfully.',
+      table: updated.toJSON(),
+    });
   } catch (err) {
     if (err instanceof TableAccessError) {
       return NextResponse.json(
@@ -20,9 +26,9 @@ export async function DELETE(request, { params }) {
         { status: err.getStatusCode() }
       );
     }
-    console.error('Error in DELETE /api/tables/[id]:', err);
+    console.error('Error in PATCH /api/tables/[id]:', err);
     return NextResponse.json(
-      { message: 'Unable to delete table.', error: err.message },
+      { message: 'Unable to update table seating capacity.', error: err.message },
       { status: 500 }
     );
   }

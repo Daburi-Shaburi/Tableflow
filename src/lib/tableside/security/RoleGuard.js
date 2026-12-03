@@ -220,8 +220,8 @@ export default class RoleGuard {
   }
 
   /**
-   * Verifies permission to add or delete a table.
-   * Rule: Only Owner can add or delete a table.
+   * Verifies permission to add or edit a table's seating capacity.
+   * Rule: Only Owner can add or edit tables.
    */
   assertCanManageTables(actor) {
     if (!actor) {
@@ -229,7 +229,7 @@ export default class RoleGuard {
     }
     if (actor.roleKey !== STAFF_ROLES.OWNER) {
       throw new TableAccessError(
-        'Permission denied: Only the Owner can add or delete tables.',
+        'Permission denied: Only the Owner can add or edit tables.',
         403
       );
     }

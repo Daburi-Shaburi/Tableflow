@@ -55,19 +55,26 @@ export default class TableService {
   }
 
   /**
-   * Deletes an existing restaurant table.
+   * Updates an existing restaurant table's seating capacity.
    * Role required: Owner.
-   * Business rule: Cannot delete a table that is OCCUPIED.
+   * Business rule: Cannot edit a table's seats while it is OCCUPIED.
    *
    * @param {Object} actor - Verified staff actor from RoleGuard.
    * @param {number} tableId
+   * @param {{ capacity: number }} params
+   * @returns {Promise<import('../models/Table').default>}
    */
-  async deleteTable(actor, tableId) {
+  async updateTableCapacity(actor, tableId, { capacity } = {}) {
     this.#roleGuard.assertCanManageTables(actor);
 
     const numId = parseInt(tableId, 10);
     if (!numId || Number.isNaN(numId)) {
       throw new TableAccessError('Invalid table ID provided.', 400);
+    }
+
+    const parsedCapacity = parseInt(capacity, 10);
+    if (!parsedCapacity || Number.isNaN(parsedCapacity) || parsedCapacity < 1 || parsedCapacity > 30) {
+      throw new TableAccessError('Seating capacity must be between 1 and 30.', 400);
     }
 
     const table = await this.#tableRepo.findById(numId);
@@ -77,12 +84,12 @@ export default class TableService {
 
     if (table.isOccupied()) {
       throw new TableAccessError(
-        `Cannot delete Table ${table.getTableNumber()} while it is OCCUPIED.`,
+        `Cannot edit Table ${table.getTableNumber()} seats while it is OCCUPIED.`,
         409
       );
     }
 
-    await this.#tableRepo.delete(numId);
+    return await this.#tableRepo.updateCapacity(numId, parsedCapacity);
   }
 
   /**

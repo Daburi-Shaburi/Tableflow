@@ -8,10 +8,11 @@ export default function TableConfigView({ user, isVisible }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Add / Delete Modal States
+  // Add / Edit Seats Modal States
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newCapacity, setNewCapacity] = useState('4');
-  const [tableToDelete, setTableToDelete] = useState(null);
+  const [tableToEdit, setTableToEdit] = useState(null);
+  const [editCapacity, setEditCapacity] = useState('4');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Table Link Modal States
@@ -117,27 +118,38 @@ export default function TableConfigView({ user, isVisible }) {
     }
   };
 
-  // Owner action: Delete an AVAILABLE table (cannot delete OCCUPIED tables)
-  const handleDeleteTable = async () => {
-    if (!tableToDelete) return;
+  // Owner action: Edit seating capacity of an AVAILABLE table (cannot edit OCCUPIED tables)
+  const handleEditCapacity = async (e) => {
+    e?.preventDefault();
+    if (!tableToEdit) return;
+
+    const capacityNum = parseInt(editCapacity, 10);
+    if (!capacityNum || capacityNum < 1 || capacityNum > 30) {
+      alert('Please enter a valid seating capacity between 1 and 30.');
+      return;
+    }
 
     try {
       setIsSubmitting(true);
-      const res = await fetch(`/api/tables/${tableToDelete.table_id}`, {
-        method: 'DELETE',
-        headers: staffHeaders,
+      const res = await fetch(`/api/tables/${tableToEdit.table_id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...staffHeaders,
+        },
+        body: JSON.stringify({ capacity: capacityNum }),
       });
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.message || 'Failed to delete table.');
+        throw new Error(data.message || 'Failed to update table seating capacity.');
       }
 
-      setTableToDelete(null);
+      setTableToEdit(null);
       await fetchTables();
     } catch (err) {
-      console.error('Error deleting table:', err);
-      alert(err.message || 'Failed to delete table.');
+      console.error('Error updating table seats:', err);
+      alert(err.message || 'Failed to update table seating capacity.');
     } finally {
       setIsSubmitting(false);
     }
@@ -186,7 +198,7 @@ export default function TableConfigView({ user, isVisible }) {
         </span>
         <div>
           <h2>Table Configuration</h2>
-          <p>Add or remove restaurant tables and copy each table&apos;s ordering link.</p>
+          <p>Add restaurant tables, edit seating capacity, and copy each table&apos;s ordering link.</p>
         </div>
         <div className="page-head-actions">
           <button
@@ -281,7 +293,7 @@ export default function TableConfigView({ user, isVisible }) {
                 </span>
               </div>
 
-              {/* Action buttons: Table Link & Delete (disabled when OCCUPIED) */}
+              {/* Action buttons: Table Link & Edit Seats (disabled when OCCUPIED) */}
               <div
                 style={{
                   position: 'absolute',
@@ -317,26 +329,37 @@ export default function TableConfigView({ user, isVisible }) {
 
                 <button
                   type="button"
-                  className="table-card-delete"
                   disabled={isOccupied}
                   title={
                     isOccupied
-                      ? `Cannot delete Table ${table.table_number} while OCCUPIED`
-                      : `Delete Table ${table.table_number}`
+                      ? `Cannot edit Table ${table.table_number} seats while OCCUPIED`
+                      : `Edit seats for Table ${table.table_number}`
                   }
-                  aria-label={`Delete Table ${table.table_number}`}
+                  aria-label={`Edit seats for Table ${table.table_number}`}
                   onClick={() => {
                     if (!isOccupied) {
-                      setTableToDelete(table);
+                      setEditCapacity(String(table.capacity || 4));
+                      setTableToEdit(table);
                     }
                   }}
                   style={{
-                    position: 'static',
+                    width: '30px',
+                    height: '30px',
+                    display: 'grid',
+                    placeItems: 'center',
+                    borderRadius: '6px',
+                    border: '1px solid #ebd9c3',
+                    background: '#fff9f2',
+                    color: 'var(--brand-dark)',
                     opacity: isOccupied ? 0.4 : 1,
                     cursor: isOccupied ? 'not-allowed' : 'pointer',
+                    transition: 'all 0.15s ease',
+                    padding: 0,
                   }}
                 >
-                  <svg className="icon"><use href="#icon-trash" /></svg>
+                  <svg className="icon" style={{ width: '16px', height: '16px' }}>
+                    <use href="#icon-edit" />
+                  </svg>
                 </button>
               </div>
             </div>
@@ -548,29 +571,39 @@ export default function TableConfigView({ user, isVisible }) {
         </div>
       )}
 
-      {/* DELETE TABLE CONFIRMATION MODAL */}
-      {tableToDelete && (
-        <div className="modal-overlay" id="modal-overlay-delete">
-          <section className="modal" id="modal-delete-table" style={{ maxWidth: '420px' }}>
-            <div className="modal-bar modal-bar--danger">
-              <svg className="icon"><use href="#icon-alert" /></svg>
-              <span>Delete Table Confirmation</span>
+      {/* EDIT TABLE SEATS MODAL */}
+      {tableToEdit && (
+        <div
+          className="modal-overlay"
+          id="modal-overlay-edit-table"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmitting) {
+              setTableToEdit(null);
+            }
+          }}
+        >
+          <section className="modal" id="modal-edit-table" style={{ maxWidth: '420px' }}>
+            <div className="modal-bar">
+              <svg className="icon"><use href="#icon-edit" /></svg>
+              <span>Edit Table {tableToEdit.table_number} Seats</span>
               <button
                 type="button"
                 className="modal-x"
                 aria-label="Close"
-                onClick={() => !isSubmitting && setTableToDelete(null)}
+                onClick={() => !isSubmitting && setTableToEdit(null)}
               >
                 <svg className="icon"><use href="#icon-close" /></svg>
               </button>
             </div>
-            <div className="modal-body" style={{ padding: '30px 24px 24px' }}>
+            <form onSubmit={handleEditCapacity} className="modal-body" style={{ padding: '30px 24px 24px' }}>
               <div
-                className="modal-badge modal-badge--danger"
+                className="modal-badge"
                 style={{
                   width: '56px',
                   height: '56px',
                   margin: '0 auto 8px',
+                  background: 'var(--brand-soft)',
+                  color: 'var(--brand)',
                   borderRadius: '16px',
                   display: 'grid',
                   placeItems: 'center',
@@ -582,42 +615,47 @@ export default function TableConfigView({ user, isVisible }) {
               </div>
 
               <h2 className="modal-title" style={{ fontSize: '1.25rem', letterSpacing: '0.04em' }}>
-                DELETE TABLE {tableToDelete.table_number}?
+                EDIT TABLE {tableToEdit.table_number} SEATS
               </h2>
 
-              <div
-                style={{
-                  background: '#fcf6ef',
-                  border: '1px solid #ebd6c8',
-                  borderRadius: '8px',
-                  padding: '12px 14px',
-                  fontSize: '0.88rem',
-                  color: 'var(--muted)',
-                  marginTop: '6px',
-                }}
-              >
-                Are you sure you want to delete Table {tableToDelete.table_number}? This action cannot be undone.
+              <p className="modal-text" style={{ margin: '0 0 8px' }}>
+                Update how many guests Table {tableToEdit.table_number} can occupy.
+              </p>
+
+              <div className="field" style={{ width: '100%', marginTop: '6px' }}>
+                <input
+                  type="number"
+                  min="1"
+                  max="30"
+                  className="input"
+                  style={{ textAlign: 'center', fontSize: '1rem', height: '46px' }}
+                  placeholder="Enter seating capacity"
+                  value={editCapacity}
+                  onChange={(e) => setEditCapacity(e.target.value)}
+                  disabled={isSubmitting}
+                  autoFocus
+                  required
+                />
               </div>
 
               <div className="modal-buttons" style={{ marginTop: '14px' }}>
                 <button
                   type="button"
                   className="button button--outline"
-                  onClick={() => setTableToDelete(null)}
+                  onClick={() => setTableToEdit(null)}
                   disabled={isSubmitting}
                 >
                   Cancel
                 </button>
                 <button
-                  type="button"
-                  className="button button--danger"
-                  onClick={handleDeleteTable}
+                  type="submit"
+                  className="button button--primary"
                   disabled={isSubmitting}
                 >
-                  {isSubmitting ? 'Deleting...' : 'Delete'}
+                  {isSubmitting ? 'Saving...' : 'Save Seats'}
                 </button>
               </div>
-            </div>
+            </form>
           </section>
         </div>
       )}
