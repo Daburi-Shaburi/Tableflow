@@ -32,6 +32,11 @@ export default function CustomerTablesidePage({ params }) {
   const [now, setNow] = useState(() => Date.now());
 
   const activeSessionIdRef = useRef(null);
+
+  useEffect(() => {
+    const tableNum = tableData?.table?.table_number;
+    document.title = tableNum ? `Table ${tableNum} | UNLTD199` : 'Tableside | UNLTD199';
+  }, [tableData?.table?.table_number]);
   const wasBillingOutRef = useRef(false);
 
   const showToast = useCallback((msg) => {

@@ -11,6 +11,15 @@ import CashierDashboard from '../../StaffSystem/Cashier/CashierDashboard';
 
 const SESSION_STORAGE_KEY = 'tf_staff_tab_user';
 
+const ROLE_TAB_TITLES = {
+  owner: 'Owner | UNLTD199',
+  admin: 'Admin | UNLTD199',
+  frontdesk: 'Front Desk | UNLTD199',
+  waiter: 'Waiter | UNLTD199',
+  cashier: 'Cashier | UNLTD199',
+  inventory: 'Inventory Staff | UNLTD199',
+};
+
 function normalizeRole(rawRole) {
   const key = String(rawRole || '')
     .trim()
@@ -29,6 +38,16 @@ function normalizeRole(rawRole) {
 export default function StaffPage() {
   const [currentUser, setCurrentUser] = useState(null);
   const [hydrated, setHydrated] = useState(false);
+
+  // Label browser tab by active staff role (e.g., "Owner | UNLTD199")
+  useEffect(() => {
+    if (!currentUser) {
+      document.title = 'Login | UNLTD199';
+      return;
+    }
+    const key = normalizeRole(currentUser.role);
+    document.title = ROLE_TAB_TITLES[key] || `${currentUser.role || 'Staff'} | UNLTD199`;
+  }, [currentUser]);
 
   // Restore per-tab staff login from sessionStorage after hydration
   useEffect(() => {
