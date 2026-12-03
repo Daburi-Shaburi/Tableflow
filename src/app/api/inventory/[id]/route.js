@@ -47,6 +47,7 @@ export async function PATCH(request, { params }) {
     const amount = Number(body.quantity ?? body.amount);
     const reason = String(body.reason || '').trim();
     const note = String(body.note || '').trim();
+    const targetBatchId = body.batchId ? Number(body.batchId) : null;
 
     if (!['in', 'out', 'set'].includes(mode)) {
       return NextResponse.json(
@@ -79,7 +80,55 @@ export async function PATCH(request, { params }) {
     let updated = null;
     let quantityChange = 0;
 
-    for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt++) {
+    if (targetBatchId && Number.isInteger(targetBatchId) && targetBatchId > 0) {
+      // Update a specific batch first, then reflect the delta in tbl_Inventory
+      const { data: batchRow, error: batchFetchErr } = await supabase
+        .from('tbl_InventoryBatch')
+        .select('*')
+        .eq('batch_id', targetBatchId)
+        .eq('inventory_id', inventoryId)
+        .maybeSingle();
+
+      if (batchFetchErr || !batchRow) {
+        return NextResponse.json({ message: 'Selected batch was not found.' }, { status: 404 });
+      }
+
+      const currentBatchQty = Number(batchRow.remaining_quantity) || 0;
+      let newBatchQty = currentBatchQty;
+
+      if (mode === 'in') {
+        newBatchQty = Number((currentBatchQty + amount).toFixed(4));
+      } else if (mode === 'out') {
+        newBatchQty = Number((currentBatchQty - amount).toFixed(4));
+        if (newBatchQty < 0) {
+          return NextResponse.json(
+            {
+              message: `Cannot remove more than batch stock (${currentBatchQty}).`,
+            },
+            { status: 400 }
+          );
+        }
+      } else if (mode === 'set') {
+        newBatchQty = Number(amount.toFixed(4));
+      }
+
+      quantityChange = Number((newBatchQty - currentBatchQty).toFixed(4));
+
+      const { error: batchUpdateErr } = await supabase
+        .from('tbl_InventoryBatch')
+        .update({
+          remaining_quantity: newBatchQty,
+          status: newBatchQty <= 0 ? 'depleted' : 'active',
+        })
+        .eq('batch_id', targetBatchId);
+
+      if (batchUpdateErr) {
+        return NextResponse.json(
+          { message: batchUpdateErr.message || 'Failed to update batch stock.' },
+          { status: 500 }
+        );
+      }
+
       const { data: existing, error: fetchError } = await supabase
         .from('tbl_Inventory')
         .select('*')
@@ -90,68 +139,153 @@ export async function PATCH(request, { params }) {
         return NextResponse.json({ message: 'Inventory item not found.' }, { status: 404 });
       }
 
-      const currentQty = Number(existing.quantity) || 0;
-      let newQty = currentQty;
-
-      if (mode === 'in') {
-        newQty = Number((currentQty + amount).toFixed(4));
-      } else if (mode === 'out') {
-        newQty = Number((currentQty - amount).toFixed(4));
-        if (newQty < 0) {
-          return NextResponse.json(
-            {
-              message: `Cannot remove more than current stock (${currentQty} ${existing.unit || ''}).`.trim(),
-            },
-            { status: 400 }
-          );
-        }
-      } else if (mode === 'set') {
-        newQty = Number(amount.toFixed(4));
-      }
-
-      quantityChange = Number((newQty - currentQty).toFixed(4));
-
-      // Keep low_stock_threshold (25% of full stock) updated when restocking above previous full level
+      const currentInvQty = Number(existing.quantity) || 0;
+      const newInvQty = Math.max(0, Number((currentInvQty + quantityChange).toFixed(4)));
       const existingThreshold = Number(existing.low_stock_threshold) || 0;
       const existingFullStock =
         existingThreshold > 0 ? existingThreshold / LOW_STOCK_RATIO : 0;
       const nextThreshold =
-        newQty > existingFullStock
-          ? Number((newQty * LOW_STOCK_RATIO).toFixed(2))
+        newInvQty > existingFullStock
+          ? Number((newInvQty * LOW_STOCK_RATIO).toFixed(2))
           : existingThreshold;
 
-      const status = computeStatus(newQty, nextThreshold);
-
-      const { data: rows, error: updateError } = await supabase
+      const { data: invRows, error: invUpdateErr } = await supabase
         .from('tbl_Inventory')
         .update({
-          quantity: newQty,
+          quantity: newInvQty,
           low_stock_threshold: nextThreshold,
-          status,
+          status: computeStatus(newInvQty, nextThreshold),
           last_updated_at: new Date().toISOString(),
         })
         .eq('inventory_id', inventoryId)
-        .eq('quantity', existing.quantity)
         .select();
 
-      if (updateError) {
+      if (invUpdateErr || !invRows?.length) {
         return NextResponse.json(
-          { message: updateError.message || 'Failed to update stock.' },
+          { message: invUpdateErr?.message || 'Batch updated, but failed to update inventory total.' },
           { status: 500 }
         );
       }
+      updated = invRows[0];
+    } else {
+      for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt++) {
+        const { data: existing, error: fetchError } = await supabase
+          .from('tbl_Inventory')
+          .select('*')
+          .eq('inventory_id', inventoryId)
+          .maybeSingle();
 
-      if (rows && rows.length > 0) {
-        updated = rows[0];
-        break;
+        if (fetchError || !existing) {
+          return NextResponse.json({ message: 'Inventory item not found.' }, { status: 404 });
+        }
+
+        const currentQty = Number(existing.quantity) || 0;
+        let newQty = currentQty;
+
+        if (mode === 'in') {
+          newQty = Number((currentQty + amount).toFixed(4));
+        } else if (mode === 'out') {
+          newQty = Number((currentQty - amount).toFixed(4));
+          if (newQty < 0) {
+            return NextResponse.json(
+              {
+                message: `Cannot remove more than current stock (${currentQty} ${existing.unit || ''}).`.trim(),
+              },
+              { status: 400 }
+            );
+          }
+        } else if (mode === 'set') {
+          newQty = Number(amount.toFixed(4));
+        }
+
+        quantityChange = Number((newQty - currentQty).toFixed(4));
+
+        // Keep low_stock_threshold (25% of full stock) updated when restocking above previous full level
+        const existingThreshold = Number(existing.low_stock_threshold) || 0;
+        const existingFullStock =
+          existingThreshold > 0 ? existingThreshold / LOW_STOCK_RATIO : 0;
+        const nextThreshold =
+          newQty > existingFullStock
+            ? Number((newQty * LOW_STOCK_RATIO).toFixed(2))
+            : existingThreshold;
+
+        const status = computeStatus(newQty, nextThreshold);
+
+        const { data: rows, error: updateError } = await supabase
+          .from('tbl_Inventory')
+          .update({
+            quantity: newQty,
+            low_stock_threshold: nextThreshold,
+            status,
+            last_updated_at: new Date().toISOString(),
+          })
+          .eq('inventory_id', inventoryId)
+          .eq('quantity', existing.quantity)
+          .select();
+
+        if (updateError) {
+          return NextResponse.json(
+            { message: updateError.message || 'Failed to update stock.' },
+            { status: 500 }
+          );
+        }
+
+        if (rows && rows.length > 0) {
+          updated = rows[0];
+          break;
+        }
       }
-    }
 
-    if (!updated) {
-      return NextResponse.json(
-        { message: 'Stock changed concurrently. Please try again.' },
-        { status: 409 }
-      );
+      if (!updated) {
+        return NextResponse.json(
+          { message: 'Stock changed concurrently. Please try again.' },
+          { status: 409 }
+        );
+      }
+
+      // Sync tbl_InventoryBatch.remaining_quantity starting from the oldest batch
+      if (quantityChange !== 0) {
+        const { data: batchRows } = await supabase
+          .from('tbl_InventoryBatch')
+          .select('*')
+          .eq('inventory_id', inventoryId)
+          .order('received_at', { ascending: true })
+          .order('batch_id', { ascending: true });
+
+        if (Array.isArray(batchRows) && batchRows.length > 0) {
+          if (quantityChange > 0) {
+            const oldestActive =
+              batchRows.find((b) => Number(b.remaining_quantity) > 0) || batchRows[0];
+            const nextBatchQty = Number(
+              ((Number(oldestActive.remaining_quantity) || 0) + quantityChange).toFixed(4)
+            );
+            await supabase
+              .from('tbl_InventoryBatch')
+              .update({
+                remaining_quantity: nextBatchQty,
+                status: nextBatchQty <= 0 ? 'depleted' : 'active',
+              })
+              .eq('batch_id', oldestActive.batch_id);
+          } else {
+            let remainingToDeduct = Math.abs(quantityChange);
+            for (const b of batchRows) {
+              if (remainingToDeduct <= 0) break;
+              const batchRem = Number(b.remaining_quantity) || 0;
+              if (batchRem <= 0) continue;
+              const deductFromThis = Math.min(batchRem, remainingToDeduct);
+              const nextBatchQty = Number((batchRem - deductFromThis).toFixed(4));
+              remainingToDeduct = Number((remainingToDeduct - deductFromThis).toFixed(4));
+              await supabase
+                .from('tbl_InventoryBatch')
+                .update({
+                  remaining_quantity: nextBatchQty,
+                  status: nextBatchQty <= 0 ? 'depleted' : 'active',
+                })
+                .eq('batch_id', b.batch_id);
+            }
+          }
+        }
+      }
     }
 
     // Do not insert a misleading 0-change history record when Set count leaves quantity unchanged

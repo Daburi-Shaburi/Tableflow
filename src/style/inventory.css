@@ -355,7 +355,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .inventory-page .action-group .button {
@@ -612,8 +612,74 @@
 
 @media (min-width: 1400px) {
   .inventory-page .inv-table .col-actions {
-    width: 265px;
+    width: 390px;
   }
+}
+
+/* ---------- VIEW BATCHES POP-UP MODAL ---------- */
+.inventory-page .modal--batches {
+  max-width: 580px;
+}
+
+.inventory-page .batch-list {
+  display: grid;
+  gap: 12px;
+  max-height: 55vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.inventory-page .batch-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  background: #fcf6ef;
+  border: 1px solid #ebd6c8;
+  border-radius: 12px;
+}
+
+.inventory-page .batch-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.inventory-page .batch-code {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--brand-dark);
+}
+
+.inventory-page .batch-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.inventory-page .batch-meta-label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--muted);
+}
+
+.inventory-page .batch-meta-value {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.inventory-page .batch-card-actions {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 6px;
+  border-top: 1px solid #ebd6c8;
 }
 
 /* ---------- UPDATE STOCK POP-UP MODAL ---------- */

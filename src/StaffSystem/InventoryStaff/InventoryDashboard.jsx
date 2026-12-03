@@ -11,6 +11,19 @@ const HISTORY_LIMIT = 200;
 const INV_PER_PAGE = 10;
 const HISTORY_PER_PAGE = 10;
 const UNIT_OPTIONS = ['pcs', 'kg', 'g', 'L', 'mL', 'pack', 'packs', 'bottle', 'bottles', 'cup', 'serving'];
+const DEFAULT_CATEGORIES = [
+  'Meat',
+  'Seafood',
+  'Vegetables',
+  'Side Dishes',
+  'Sauces & Condiments',
+  'Rice & Noodles',
+  'Beverages',
+  'Drinks',
+  'Sides',
+  'Desserts',
+  'Supplies',
+];
 
 const REASON_OPTIONS = {
   in: ['Returned to stock', 'Other'],
@@ -18,7 +31,8 @@ const REASON_OPTIONS = {
   set: ['Stock count correction', 'Other'],
 };
 
-const EMPTY_FORM = { menuItemId: '', unit: 'pcs', qty: '', expiry: '' };
+const EMPTY_BATCH_FORM = { inventoryId: '', unit: '', qty: '', expiry: '' };
+const EMPTY_NEW_ITEM_FORM = { itemName: '', category: '', unit: 'pcs', qty: '', expiry: '' };
 const EMPTY_UPDATE = { mode: 'in', qty: '', reason: '', note: '' };
 
 function getStatus(qty, threshold) {
@@ -101,6 +115,7 @@ export default function InventoryDashboard({ user, onLogout }) {
   const [inventory, setInventory] = useState([]);
   const [history, setHistory] = useState([]);
   const [menuItems, setMenuItems] = useState([]);
+  const [batches, setBatches] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Inventory Levels filters & pagination
@@ -110,13 +125,19 @@ export default function InventoryDashboard({ user, onLogout }) {
   const [invPage, setInvPage] = useState(1);
   const [historyPage, setHistoryPage] = useState(1);
 
-  // Add Item form
-  const [form, setForm] = useState(EMPTY_FORM);
+  // Add Batch & Add New Item forms
+  const [form, setForm] = useState(EMPTY_BATCH_FORM);
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
-  // Update Stock modal
+  const [newItemForm, setNewItemForm] = useState(EMPTY_NEW_ITEM_FORM);
+  const [newItemErrors, setNewItemErrors] = useState({});
+  const [submittingNewItem, setSubmittingNewItem] = useState(false);
+
+  // View Batches & Update Stock modals
+  const [batchesTarget, setBatchesTarget] = useState(null);
   const [updateTarget, setUpdateTarget] = useState(null);
+  const [updateBatch, setUpdateBatch] = useState(null);
   const [updateForm, setUpdateForm] = useState(EMPTY_UPDATE);
   const [updateError, setUpdateError] = useState('');
   const [updatingStock, setUpdatingStock] = useState(false);
@@ -154,6 +175,7 @@ export default function InventoryDashboard({ user, onLogout }) {
       setInventory(Array.isArray(data.inventory) ? data.inventory : []);
       setHistory(Array.isArray(data.history) ? data.history : []);
       setMenuItems(Array.isArray(data.menuItems) ? data.menuItems : []);
+      setBatches(Array.isArray(data.batches) ? data.batches : []);
     } catch (err) {
       console.error('Inventory fetch error:', err);
     } finally {
@@ -171,6 +193,7 @@ export default function InventoryDashboard({ user, onLogout }) {
           setInventory(Array.isArray(data.inventory) ? data.inventory : []);
           setHistory(Array.isArray(data.history) ? data.history : []);
           setMenuItems(Array.isArray(data.menuItems) ? data.menuItems : []);
+          setBatches(Array.isArray(data.batches) ? data.batches : []);
         }
       } catch (err) {
         if (!ignore) console.error('Inventory fetch error:', err);
@@ -192,26 +215,26 @@ export default function InventoryDashboard({ user, onLogout }) {
 
   // Escape key closes active pop-up modals
   useEffect(() => {
-    if (!updateTarget && !deleteTarget && !logoutModalOpen) return;
+    if (!updateTarget && !batchesTarget && !deleteTarget && !logoutModalOpen) return;
     function handleKeyDown(e) {
       if (e.key !== 'Escape') return;
-      if (updateTarget && !updatingStock) setUpdateTarget(null);
+      if (updateTarget && !updatingStock) {
+        setUpdateTarget(null);
+        setUpdateBatch(null);
+      } else if (batchesTarget) {
+        setBatchesTarget(null);
+      }
       if (deleteTarget && !deletingItem) setDeleteTarget(null);
       if (logoutModalOpen) setLogoutModalOpen(false);
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [updateTarget, updatingStock, deleteTarget, deletingItem, logoutModalOpen]);
+  }, [updateTarget, updatingStock, batchesTarget, deleteTarget, deletingItem, logoutModalOpen]);
 
   // ---- Derived data -------------------------------------------------------
-  const availableMenuItems = useMemo(
-    () => menuItems.filter((m) => !m.inventory_id),
-    [menuItems]
-  );
-
-  const selectedMenuItem = useMemo(
-    () => menuItems.find((m) => String(m.menu_item_id) === String(form.menuItemId)) || null,
-    [menuItems, form.menuItemId]
+  const selectedBatchItem = useMemo(
+    () => inventory.find((item) => String(item.inventory_id) === String(form.inventoryId)) || null,
+    [inventory, form.inventoryId]
   );
 
   const menuByInventoryId = useMemo(() => {
@@ -222,6 +245,16 @@ export default function InventoryDashboard({ user, onLogout }) {
     return map;
   }, [menuItems]);
 
+  const batchesByInventoryId = useMemo(() => {
+    const map = new Map();
+    batches.forEach((b) => {
+      const key = Number(b.inventory_id);
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(b);
+    });
+    return map;
+  }, [batches]);
+
   const getCategory = useCallback(
     (m) => m?.tbl_MenuCategory?.category_type ?? m?.category ?? m?.category_name ?? '',
     []
@@ -229,11 +262,26 @@ export default function InventoryDashboard({ user, onLogout }) {
 
   const getItemCategory = useCallback(
     (invItem) => {
+      const explicitCat = invItem?.category || invItem?.category_name;
+      if (explicitCat) return explicitCat;
       const linked = menuByInventoryId.get(invItem?.inventory_id);
       return getCategory(linked) || 'Uncategorized';
     },
     [menuByInventoryId, getCategory]
   );
+
+  const newItemCategoryOptions = useMemo(() => {
+    const set = new Set(DEFAULT_CATEGORIES);
+    menuItems.forEach((m) => {
+      const cat = getCategory(m);
+      if (cat) set.add(cat);
+    });
+    inventory.forEach((item) => {
+      const cat = item?.category || item?.category_name;
+      if (cat) set.add(cat);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [menuItems, inventory, getCategory]);
 
   const categoryOptions = useMemo(() => {
     const set = new Set();
@@ -331,9 +379,14 @@ export default function InventoryDashboard({ user, onLogout }) {
     [historyRows, historyStartIndex]
   );
 
-  // ---- Update Stock Modal Calculations ------------------------------------
-  const openUpdateModal = (item) => {
+  // ---- View Batches & Update Stock Modal Calculations ---------------------
+  const openViewBatchesModal = (item) => {
+    setBatchesTarget(item);
+  };
+
+  const openUpdateModal = (item, batch = null) => {
     setUpdateTarget(item);
+    setUpdateBatch(batch);
     setUpdateForm(EMPTY_UPDATE);
     setUpdateError('');
   };
@@ -357,7 +410,9 @@ export default function InventoryDashboard({ user, onLogout }) {
       return { valid: false, value: null, invalidMessage: 'Enter a valid number.' };
     }
 
-    const current = Number(updateTarget.quantity) || 0;
+    const current = updateBatch
+      ? Number(updateBatch.remaining_quantity) || 0
+      : Number(updateTarget.quantity) || 0;
     if (updateForm.mode === 'in') {
       if (amount <= 0) {
         return { valid: false, value: null, invalidMessage: 'Amount must be greater than 0.' };
@@ -374,7 +429,7 @@ export default function InventoryDashboard({ user, onLogout }) {
         return {
           valid: false,
           value: next,
-          invalidMessage: 'Exceeds current stock',
+          invalidMessage: updateBatch ? 'Exceeds batch stock' : 'Exceeds current stock',
         };
       }
       return { valid: true, value: next, invalidMessage: '' };
@@ -384,7 +439,7 @@ export default function InventoryDashboard({ user, onLogout }) {
       return { valid: false, value: null, invalidMessage: 'Count cannot be negative.' };
     }
     return { valid: true, value: Number(amount.toFixed(4)), invalidMessage: '' };
-  }, [updateTarget, updateForm.qty, updateForm.mode]);
+  }, [updateTarget, updateBatch, updateForm.qty, updateForm.mode]);
 
   const handleConfirmUpdateStock = async (e) => {
     e.preventDefault();
@@ -416,6 +471,7 @@ export default function InventoryDashboard({ user, onLogout }) {
           quantity: Number(updateForm.qty),
           reason: updateForm.reason,
           note: updateForm.note.trim(),
+          batchId: updateBatch?.batch_id || null,
         }),
       });
 
@@ -429,11 +485,12 @@ export default function InventoryDashboard({ user, onLogout }) {
         showToast(data.warning, 'warning');
       } else {
         showToast(
-          `${updateTarget.item_name} updated to ${formatNum(data.item?.quantity)} ${updateTarget.unit || ''}.`.trim()
+          `${updateTarget.item_name}${updateBatch ? ` (${updateBatch.batch_code})` : ''} updated to ${formatNum(data.item?.quantity)} ${updateTarget.unit || ''}.`.trim()
         );
       }
 
       setUpdateTarget(null);
+      setUpdateBatch(null);
       setUpdateForm(EMPTY_UPDATE);
       await loadInventoryData();
     } catch (err) {
@@ -472,13 +529,13 @@ export default function InventoryDashboard({ user, onLogout }) {
     }
   };
 
-  // ---- Add Item Form Actions ----------------------------------------------
+  // ---- Add Batch Form Actions ---------------------------------------------
   const updateField = (field, value) => {
     setForm((prev) => {
       const next = { ...prev, [field]: value };
-      if (field === 'menuItemId') {
-        const matched = menuItems.find((m) => String(m.menu_item_id) === String(value));
-        next.unit = matched?.unit || prev.unit || 'pcs';
+      if (field === 'inventoryId') {
+        const matched = inventory.find((item) => String(item.inventory_id) === String(value));
+        next.unit = matched?.unit || '';
       }
       return next;
     });
@@ -486,13 +543,13 @@ export default function InventoryDashboard({ user, onLogout }) {
   };
 
   const resetForm = () => {
-    setForm(EMPTY_FORM);
+    setForm(EMPTY_BATCH_FORM);
     setErrors({});
   };
 
   const validateForm = () => {
     const next = {};
-    if (!form.menuItemId) next.menuItemId = 'Select a menu item.';
+    if (!form.inventoryId) next.inventoryId = 'Select an existing inventory item.';
 
     const qty = Number(form.qty);
     if (!form.qty) next.qty = 'Enter the initial stock.';
@@ -506,7 +563,7 @@ export default function InventoryDashboard({ user, onLogout }) {
     return Object.keys(next).length === 0;
   };
 
-  const handleAddItemSubmit = async (e) => {
+  const handleAddBatchSubmit = async (e) => {
     e.preventDefault();
     if (submitting || !validateForm()) return;
 
@@ -516,28 +573,96 @@ export default function InventoryDashboard({ user, onLogout }) {
         method: 'POST',
         headers: staffHeaders,
         body: JSON.stringify({
-          menuItemId: Number(form.menuItemId),
+          action: 'add_batch',
+          inventoryId: Number(form.inventoryId),
           quantity: Number(form.qty),
-          unit: form.unit || 'pcs',
           expiry: form.expiry || null,
         }),
       });
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showToast(data.message || 'Failed to add item.', 'danger');
+        showToast(data.message || 'Failed to add batch.', 'danger');
         return;
       }
 
-      showToast(`${selectedMenuItem?.item_name || 'Item'} added to inventory.`);
+      showToast(
+        `Batch ${data.batch?.batch_code || ''} added for ${selectedBatchItem?.item_name || 'item'}.`.trim()
+      );
       resetForm();
       await loadInventoryData();
       setActiveView('inventory');
     } catch (err) {
       console.error(err);
-      showToast('Network error while adding item.', 'danger');
+      showToast('Network error while adding batch.', 'danger');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  // ---- Add New Item Form Actions ------------------------------------------
+  const updateNewItemField = (field, value) => {
+    setNewItemForm((prev) => ({ ...prev, [field]: value }));
+    setNewItemErrors((prev) => ({ ...prev, [field]: '' }));
+  };
+
+  const resetNewItemForm = () => {
+    setNewItemForm(EMPTY_NEW_ITEM_FORM);
+    setNewItemErrors({});
+  };
+
+  const validateNewItemForm = () => {
+    const next = {};
+    if (!newItemForm.itemName.trim()) next.itemName = 'Enter an item name.';
+    if (!newItemForm.category) next.category = 'Select a category.';
+    if (!newItemForm.unit) next.unit = 'Select a unit.';
+
+    const qty = Number(newItemForm.qty);
+    if (!newItemForm.qty) next.qty = 'Enter the initial stock.';
+    else if (!Number.isFinite(qty) || qty <= 0) next.qty = 'Stock must be greater than 0.';
+
+    if (newItemForm.expiry && newItemForm.expiry < todayStr) {
+      next.expiry = 'Expiry date cannot be in the past.';
+    }
+
+    setNewItemErrors(next);
+    return Object.keys(next).length === 0;
+  };
+
+  const handleAddNewItemSubmit = async (e) => {
+    e.preventDefault();
+    if (submittingNewItem || !validateNewItemForm()) return;
+
+    setSubmittingNewItem(true);
+    try {
+      const res = await fetch('/api/inventory', {
+        method: 'POST',
+        headers: staffHeaders,
+        body: JSON.stringify({
+          action: 'new_item',
+          itemName: newItemForm.itemName.trim(),
+          category: newItemForm.category,
+          unit: newItemForm.unit,
+          quantity: Number(newItemForm.qty),
+          expiry: newItemForm.expiry || null,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.message || 'Failed to add new item.', 'danger');
+        return;
+      }
+
+      showToast(`${newItemForm.itemName.trim()} added to inventory.`);
+      resetNewItemForm();
+      await loadInventoryData();
+      setActiveView('inventory');
+    } catch (err) {
+      console.error(err);
+      showToast('Network error while adding new item.', 'danger');
+    } finally {
+      setSubmittingNewItem(false);
     }
   };
 
@@ -649,14 +774,27 @@ export default function InventoryDashboard({ user, onLogout }) {
           <li>
             <button
               type="button"
-              className={`drawer-item ${activeView === 'add' ? 'drawer-item--active' : ''}`}
+              className={`drawer-item ${activeView === 'add-new' ? 'drawer-item--active' : ''}`}
               onClick={() => {
-                setActiveView('add');
+                setActiveView('add-new');
                 setDrawerOpen(false);
               }}
             >
               <svg className="icon"><use href="#icon-plus-circle" /></svg>
-              Add Item
+              Add New Item
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              className={`drawer-item ${activeView === 'add-batch' ? 'drawer-item--active' : ''}`}
+              onClick={() => {
+                setActiveView('add-batch');
+                setDrawerOpen(false);
+              }}
+            >
+              <svg className="icon"><use href="#icon-layers" /></svg>
+              Add Batch
             </button>
           </li>
           <li>
@@ -703,12 +841,27 @@ export default function InventoryDashboard({ user, onLogout }) {
             <div className="page-head-actions">
               <button
                 type="button"
+                className="button button--outline"
+                id="go-add-new"
+                onClick={() => {
+                  resetNewItemForm();
+                  setActiveView('add-new');
+                }}
+              >
+                <svg className="icon"><use href="#icon-plus-circle" /></svg>
+                Add New Item
+              </button>
+              <button
+                type="button"
                 className="button button--primary"
                 id="go-add"
-                onClick={() => setActiveView('add')}
+                onClick={() => {
+                  resetForm();
+                  setActiveView('add-batch');
+                }}
               >
                 <svg className="icon"><use href="#icon-plus" /></svg>
-                Add item
+                Add Batch
               </button>
             </div>
           </div>
@@ -981,6 +1134,14 @@ export default function InventoryDashboard({ user, onLogout }) {
                             <div className="action-group">
                               <button
                                 type="button"
+                                className="button button--outline button--small"
+                                onClick={() => openViewBatchesModal(item)}
+                              >
+                                <svg className="icon"><use href="#icon-layers" /></svg>
+                                View Batches
+                              </button>
+                              <button
+                                type="button"
                                 className="button button--primary button--small"
                                 onClick={() => openUpdateModal(item)}
                               >
@@ -1052,49 +1213,49 @@ export default function InventoryDashboard({ user, onLogout }) {
           </section>
         </div>
 
-        {/* ADD ITEM VIEW */}
-        <div id="view-add" className="add-item-view" hidden={activeView !== 'add'}>
+        {/* ADD BATCH VIEW */}
+        <div id="view-add" className="add-item-view" hidden={activeView !== 'add-batch'}>
           <div className="page-head">
-            <span className="page-icon"><svg className="icon"><use href="#icon-plus-circle" /></svg></span>
+            <span className="page-icon"><svg className="icon"><use href="#icon-layers" /></svg></span>
             <div>
-              <h2>New Inventory Item</h2>
-              <p>Add a menu item or ingredient to the inventory list.</p>
+              <h2>Add Batch</h2>
+              <p>Record a new stock batch for an existing inventory item.</p>
             </div>
           </div>
 
           <section className="panel panel--add-item">
             <p className="info-note" id="add-menu-note">
               <svg className="icon"><use href="#icon-info" /></svg>
-              <span>You can only add items that already exist on the menu. New products must be added to the menu by the Owner first.</span>
+              <span>Select an existing item from inventory. Category and unit are filled automatically.</span>
             </p>
-            <form id="add-form" noValidate autoComplete="off" onSubmit={handleAddItemSubmit}>
+            <form id="add-form" noValidate autoComplete="off" onSubmit={handleAddBatchSubmit}>
               <section className="form-section">
-                <h3 className="form-section-title"><svg className="icon"><use href="#icon-box" /></svg>Item Details</h3>
+                <h3 className="form-section-title"><svg className="icon"><use href="#icon-box" /></svg>Batch Item Details</h3>
                 <div className="form-grid">
-                  <div className={`field field--third ${errors.menuItemId ? 'field--invalid' : ''}`.trim()} data-field="name">
+                  <div className={`field field--third ${errors.inventoryId ? 'field--invalid' : ''}`.trim()} data-field="name">
                     <label htmlFor="add-name">Item Name</label>
                     <div className="input-wrap">
                       <svg className="icon input-icon"><use href="#icon-box" /></svg>
                       <select
                         className="select has-icon"
                         id="add-name"
-                        aria-invalid={Boolean(errors.menuItemId)}
-                        value={form.menuItemId}
-                        onChange={(e) => updateField('menuItemId', e.target.value)}
+                        aria-invalid={Boolean(errors.inventoryId)}
+                        value={form.inventoryId}
+                        onChange={(e) => updateField('inventoryId', e.target.value)}
                       >
                         <option value="">
-                          {availableMenuItems.length === 0
-                            ? 'All menu items are already in inventory'
-                            : 'Select a menu item'}
+                          {inventory.length === 0
+                            ? 'No inventory items yet'
+                            : 'Select an inventory item'}
                         </option>
-                        {availableMenuItems.map((m) => (
-                          <option key={m.menu_item_id} value={m.menu_item_id}>
-                            {m.item_name}
+                        {inventory.map((item) => (
+                          <option key={item.inventory_id} value={item.inventory_id}>
+                            {item.item_name}
                           </option>
                         ))}
                       </select>
                     </div>
-                    {errors.menuItemId && <p className="field-error" role="alert">{errors.menuItemId}</p>}
+                    {errors.inventoryId && <p className="field-error" role="alert">{errors.inventoryId}</p>}
                   </div>
                   <div className="field field--third" data-field="category">
                     <label htmlFor="add-category">Category <span className="label-hint">(auto)</span></label>
@@ -1108,24 +1269,24 @@ export default function InventoryDashboard({ user, onLogout }) {
                         tabIndex={-1}
                         placeholder="Select an item first"
                         autoComplete="off"
-                        value={selectedMenuItem ? getCategory(selectedMenuItem) || 'Uncategorized' : ''}
+                        value={selectedBatchItem ? getItemCategory(selectedBatchItem) : ''}
                       />
                     </div>
                   </div>
                   <div className="field field--third" data-field="unit">
-                    <label htmlFor="add-unit">Unit</label>
+                    <label htmlFor="add-unit">Unit <span className="label-hint">(auto)</span></label>
                     <div className="input-wrap">
                       <svg className="icon input-icon"><use href="#icon-ruler" /></svg>
-                      <select
-                        className="select has-icon"
+                      <input
+                        className="input has-icon input--readonly"
+                        type="text"
                         id="add-unit"
-                        value={form.unit}
-                        onChange={(e) => updateField('unit', e.target.value)}
-                      >
-                        {UNIT_OPTIONS.map((u) => (
-                          <option key={u} value={u}>{u}</option>
-                        ))}
-                      </select>
+                        readOnly
+                        tabIndex={-1}
+                        placeholder="Select an item first"
+                        autoComplete="off"
+                        value={selectedBatchItem ? selectedBatchItem.unit || 'pcs' : ''}
+                      />
                     </div>
                   </div>
                 </div>
@@ -1150,7 +1311,7 @@ export default function InventoryDashboard({ user, onLogout }) {
                         onChange={(e) => updateField('qty', sanitizeDecimalInput(e.target.value))}
                       />
                     </div>
-                    <p className="field-hint">Full stock level. Low-stock alert triggers at 25% or less.</p>
+                    <p className="field-hint">Quantity received for this batch.</p>
                     {errors.qty && <p className="field-error" role="alert">{errors.qty}</p>}
                   </div>
                   <div className={`field field--half ${errors.expiry ? 'field--invalid' : ''}`.trim()} data-field="expiry">
@@ -1187,7 +1348,143 @@ export default function InventoryDashboard({ user, onLogout }) {
                 </button>
                 <button type="submit" className="button button--primary" disabled={submitting}>
                   <svg className="icon"><use href="#icon-plus-circle" /></svg>
-                  {submitting ? 'Adding...' : 'Add Item'}
+                  {submitting ? 'Adding...' : 'Add Batch'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+
+        {/* ADD NEW ITEM VIEW */}
+        <div id="view-add-new" className="add-item-view" hidden={activeView !== 'add-new'}>
+          <div className="page-head">
+            <span className="page-icon"><svg className="icon"><use href="#icon-plus-circle" /></svg></span>
+            <div>
+              <h2>Add New Item</h2>
+              <p>Register a brand-new item and its initial stock batch in inventory.</p>
+            </div>
+          </div>
+
+          <section className="panel panel--add-item">
+            <form id="add-new-form" noValidate autoComplete="off" onSubmit={handleAddNewItemSubmit}>
+              <section className="form-section">
+                <h3 className="form-section-title"><svg className="icon"><use href="#icon-box" /></svg>Item Details</h3>
+                <div className="form-grid">
+                  <div className={`field field--third ${newItemErrors.itemName ? 'field--invalid' : ''}`.trim()} data-field="new-name">
+                    <label htmlFor="new-item-name">Item Name</label>
+                    <div className="input-wrap">
+                      <svg className="icon input-icon"><use href="#icon-box" /></svg>
+                      <input
+                        className="input has-icon"
+                        type="text"
+                        id="new-item-name"
+                        maxLength={100}
+                        placeholder="e.g. Pork Belly"
+                        aria-invalid={Boolean(newItemErrors.itemName)}
+                        value={newItemForm.itemName}
+                        onChange={(e) => updateNewItemField('itemName', e.target.value)}
+                      />
+                    </div>
+                    {newItemErrors.itemName && <p className="field-error" role="alert">{newItemErrors.itemName}</p>}
+                  </div>
+                  <div className={`field field--third ${newItemErrors.category ? 'field--invalid' : ''}`.trim()} data-field="new-category">
+                    <label htmlFor="new-item-category">Category</label>
+                    <div className="input-wrap">
+                      <svg className="icon input-icon"><use href="#icon-tag" /></svg>
+                      <select
+                        className="select has-icon"
+                        id="new-item-category"
+                        aria-invalid={Boolean(newItemErrors.category)}
+                        value={newItemForm.category}
+                        onChange={(e) => updateNewItemField('category', e.target.value)}
+                      >
+                        <option value="">Select category</option>
+                        {newItemCategoryOptions.map((cat) => (
+                          <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                      </select>
+                    </div>
+                    {newItemErrors.category && <p className="field-error" role="alert">{newItemErrors.category}</p>}
+                  </div>
+                  <div className={`field field--third ${newItemErrors.unit ? 'field--invalid' : ''}`.trim()} data-field="new-unit">
+                    <label htmlFor="new-item-unit">Unit</label>
+                    <div className="input-wrap">
+                      <svg className="icon input-icon"><use href="#icon-ruler" /></svg>
+                      <select
+                        className="select has-icon"
+                        id="new-item-unit"
+                        aria-invalid={Boolean(newItemErrors.unit)}
+                        value={newItemForm.unit}
+                        onChange={(e) => updateNewItemField('unit', e.target.value)}
+                      >
+                        <option value="">Select unit</option>
+                        {UNIT_OPTIONS.map((u) => (
+                          <option key={u} value={u}>{u}</option>
+                        ))}
+                      </select>
+                    </div>
+                    {newItemErrors.unit && <p className="field-error" role="alert">{newItemErrors.unit}</p>}
+                  </div>
+                </div>
+              </section>
+
+              <section className="form-section">
+                <h3 className="form-section-title"><svg className="icon"><use href="#icon-layers" /></svg>Stock Levels</h3>
+                <div className="form-grid">
+                  <div className={`field field--half ${newItemErrors.qty ? 'field--invalid' : ''}`.trim()} data-field="new-qty">
+                    <label htmlFor="new-item-qty">Initial Stock</label>
+                    <div className="input-wrap">
+                      <svg className="icon input-icon"><use href="#icon-hash" /></svg>
+                      <input
+                        className="input has-icon"
+                        type="text"
+                        id="new-item-qty"
+                        inputMode="decimal"
+                        maxLength={9}
+                        placeholder="e.g. 50"
+                        aria-invalid={Boolean(newItemErrors.qty)}
+                        value={newItemForm.qty}
+                        onChange={(e) => updateNewItemField('qty', sanitizeDecimalInput(e.target.value))}
+                      />
+                    </div>
+                    <p className="field-hint">Full stock level. Low-stock alert triggers at 25% or less.</p>
+                    {newItemErrors.qty && <p className="field-error" role="alert">{newItemErrors.qty}</p>}
+                  </div>
+                  <div className={`field field--half ${newItemErrors.expiry ? 'field--invalid' : ''}`.trim()} data-field="new-expiry">
+                    <label htmlFor="new-item-expiry">Expiry Date <span className="label-hint">(optional)</span></label>
+                    <div className="input-wrap">
+                      <svg className="icon input-icon"><use href="#icon-calendar" /></svg>
+                      <input
+                        className="input has-icon"
+                        type="date"
+                        id="new-item-expiry"
+                        min={todayStr}
+                        aria-invalid={Boolean(newItemErrors.expiry)}
+                        value={newItemForm.expiry}
+                        onChange={(e) => updateNewItemField('expiry', e.target.value)}
+                      />
+                    </div>
+                    <p className="field-hint">Leave blank for non-perishable supplies.</p>
+                    {newItemErrors.expiry && <p className="field-error" role="alert">{newItemErrors.expiry}</p>}
+                  </div>
+                </div>
+              </section>
+
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="button button--outline"
+                  id="add-new-cancel"
+                  onClick={() => {
+                    resetNewItemForm();
+                    setActiveView('inventory');
+                  }}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="button button--primary" disabled={submittingNewItem}>
+                  <svg className="icon"><use href="#icon-plus-circle" /></svg>
+                  {submittingNewItem ? 'Adding...' : 'Add New Item'}
                 </button>
               </div>
             </form>
@@ -1312,6 +1609,138 @@ export default function InventoryDashboard({ user, onLogout }) {
         </div>
       </main>
 
+      {/* VIEW BATCHES POP-UP MODAL */}
+      {batchesTarget && (() => {
+        const activeBatchesItem =
+          inventory.find((i) => i.inventory_id === batchesTarget.inventory_id) || batchesTarget;
+        const itemBatches =
+          batchesByInventoryId.get(Number(activeBatchesItem.inventory_id)) || [];
+        return (
+        <div
+          className="modal-overlay"
+          id="modal-overlay-batches"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setBatchesTarget(null);
+            }
+          }}
+        >
+          <section
+            className="modal modal--batches"
+            id="modal-view-batches"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="view-batches-title"
+          >
+            <div className="modal-bar">
+              <svg className="icon"><use href="#icon-layers" /></svg>
+              <span id="view-batches-title">Batches — {activeBatchesItem.item_name}</span>
+              <button
+                type="button"
+                className="modal-x"
+                aria-label="Close"
+                onClick={() => setBatchesTarget(null)}
+              >
+                <svg className="icon"><use href="#icon-close" /></svg>
+              </button>
+            </div>
+
+            <div className="modal-body modal-body--form">
+              <div className="item-summary">
+                <span className="item-summary-icon">
+                  <svg className="icon"><use href="#icon-box" /></svg>
+                </span>
+                <div className="item-summary-main">
+                  <p className="item-summary-name">{activeBatchesItem.item_name}</p>
+                  <p className="item-summary-sub">
+                    {getItemCategory(activeBatchesItem)} · Total Stock:{' '}
+                    {formatNum(activeBatchesItem.quantity)} {activeBatchesItem.unit || 'pcs'}
+                  </p>
+                </div>
+              </div>
+
+              {itemBatches.length === 0 ? (
+                <div className="empty-state">
+                  No batches recorded for this item yet.
+                </div>
+              ) : (
+                <div className="batch-list">
+                  {itemBatches.map((batch, idx) => {
+                    const batchExpiryBadge = getExpiryBadge(batch.expiration_date, todayStr);
+                    const batchRem = Number(batch.remaining_quantity) || 0;
+                    const isDepleted =
+                      batchRem <= 0 || String(batch.status || '').toLowerCase() === 'depleted';
+                    return (
+                      <div key={batch.batch_id} className="batch-card">
+                        <div className="batch-card-head">
+                          <span className="batch-code">
+                            {batch.batch_code || `Batch #${batch.batch_id}`}
+                            {idx === 0 ? ' (Oldest)' : ''}
+                          </span>
+                          <span
+                            className={`status-badge ${
+                              isDepleted ? 'status-badge--expired' : 'status-badge--available'
+                            }`}
+                          >
+                            {isDepleted ? 'Depleted' : batch.status || 'active'}
+                          </span>
+                        </div>
+
+                        <div className="batch-meta">
+                          <div>
+                            <span className="batch-meta-label">Remaining Stock</span>
+                            <span className="batch-meta-value">
+                              {formatNum(batchRem)} {activeBatchesItem.unit || 'pcs'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="batch-meta-label">Expiry Date</span>
+                            <span className="batch-meta-value">
+                              {batch.expiration_date
+                                ? formatDateShort(batch.expiration_date)
+                                : 'No expiry'}
+                            </span>
+                            {batchExpiryBadge && (
+                              <span
+                                className={`status-badge expiry-tag ${
+                                  batchExpiryBadge.tone === 'danger'
+                                    ? 'status-badge--expired'
+                                    : 'status-badge--warning'
+                                }`}
+                              >
+                                {batchExpiryBadge.label}
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <span className="batch-meta-label">Received</span>
+                            <span className="batch-meta-value">
+                              {batch.received_at ? formatDateShort(batch.received_at) : '—'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="batch-card-actions">
+                          <button
+                            type="button"
+                            className="button button--primary button--small"
+                            onClick={() => openUpdateModal(activeBatchesItem, batch)}
+                          >
+                            <svg className="icon"><use href="#icon-edit" /></svg>
+                            Update stock
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+        );
+      })()}
+
       {/* UPDATE STOCK POP-UP MODAL (Stock in / Stock out / Set count) */}
       {updateTarget && (
         <div
@@ -1320,6 +1749,7 @@ export default function InventoryDashboard({ user, onLogout }) {
           onClick={(e) => {
             if (e.target === e.currentTarget && !updatingStock) {
               setUpdateTarget(null);
+              setUpdateBatch(null);
             }
           }}
         >
@@ -1332,13 +1762,18 @@ export default function InventoryDashboard({ user, onLogout }) {
           >
             <div className="modal-bar">
               <svg className="icon"><use href="#icon-box" /></svg>
-              <span id="update-stock-title">Update Stock</span>
+              <span id="update-stock-title">
+                {updateBatch ? `Update Stock — ${updateBatch.batch_code}` : 'Update Stock'}
+              </span>
               <button
                 type="button"
                 className="modal-x"
                 aria-label="Close"
                 disabled={updatingStock}
-                onClick={() => setUpdateTarget(null)}
+                onClick={() => {
+                  setUpdateTarget(null);
+                  setUpdateBatch(null);
+                }}
               >
                 <svg className="icon"><use href="#icon-close" /></svg>
               </button>
@@ -1351,16 +1786,31 @@ export default function InventoryDashboard({ user, onLogout }) {
                   <svg className="icon"><use href="#icon-box" /></svg>
                 </span>
                 <div className="item-summary-main">
-                  <p className="item-summary-name">{updateTarget.item_name}</p>
+                  <p className="item-summary-name">
+                    {updateTarget.item_name}
+                    {updateBatch ? ` (${updateBatch.batch_code})` : ''}
+                  </p>
                   <p className="item-summary-sub">
-                    {updateTargetCategory} · Low-stock level {formatNum(updateTargetThreshold)}{' '}
-                    {updateTarget.unit || 'pcs'} (25% of {formatNum(updateTargetFullStock)})
+                    {updateBatch
+                      ? `${updateTargetCategory} · Batch Expiry: ${
+                          updateBatch.expiration_date
+                            ? formatDateShort(updateBatch.expiration_date)
+                            : 'No expiry'
+                        }`
+                      : `${updateTargetCategory} · Low-stock level ${formatNum(updateTargetThreshold)} ${
+                          updateTarget.unit || 'pcs'
+                        } (25% of ${formatNum(updateTargetFullStock)})`}
                   </p>
                 </div>
                 <div className="item-summary-stock">
-                  <p className="item-summary-label">Current Stock</p>
+                  <p className="item-summary-label">
+                    {updateBatch ? 'Batch Stock' : 'Current Stock'}
+                  </p>
                   <p className="item-summary-qty">
-                    {formatNum(updateTarget.quantity)} {updateTarget.unit || 'pcs'}
+                    {formatNum(
+                      updateBatch ? updateBatch.remaining_quantity : updateTarget.quantity
+                    )}{' '}
+                    {updateTarget.unit || 'pcs'}
                   </p>
                 </div>
               </div>

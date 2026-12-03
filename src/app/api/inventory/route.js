@@ -6,6 +6,19 @@ import { getManilaTodayStr } from '../../../lib/manilaDate';
 const LOW_STOCK_RATIO = 0.25;
 const HISTORY_LIMIT = 200;
 
+function formatManilaBatchCode(todayStr) {
+  // todayStr is YYYY-MM-DD -> #MMDDYYYY
+  const [yyyy, mm, dd] = String(todayStr || '').split('-');
+  if (yyyy && mm && dd) {
+    return `#${mm}${dd}${yyyy}`;
+  }
+  const now = new Date();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const y = now.getFullYear();
+  return `#${m}${d}${y}`;
+}
+
 function computeStatus(qty, threshold) {
   const q = Number(qty);
   if (q <= 0) return 'Out of Stock';
@@ -56,6 +69,12 @@ export async function GET() {
       .order('created_at', { ascending: false })
       .limit(HISTORY_LIMIT);
 
+    const batchRes = await supabase
+      .from('tbl_InventoryBatch')
+      .select('*')
+      .order('received_at', { ascending: true })
+      .order('batch_id', { ascending: true });
+
     if (invRes.error) {
       return NextResponse.json(
         { message: invRes.error.message || 'Failed to load inventory.' },
@@ -87,6 +106,7 @@ export async function GET() {
       inventory: invRes.data || [],
       history: txRes.error ? [] : txRes.data || [],
       menuItems: menuRes.error ? [] : menuRes.data || [],
+      batches: batchRes.error ? [] : batchRes.data || [],
     });
   } catch (err) {
     console.error('Error in GET /api/inventory:', err);
@@ -98,7 +118,9 @@ export async function GET() {
 }
 
 /**
- * POST /api/inventory - Creates a new inventory item linked to an existing tbl_MenuItem.
+ * POST /api/inventory - Supports:
+ *  - action: 'add_batch' -> adds a batch in tbl_InventoryBatch for an existing tbl_Inventory item
+ *  - action: 'new_item'  -> creates a new tbl_Inventory item + initial batch in tbl_InventoryBatch
  */
 export async function POST(request) {
   try {
@@ -112,38 +134,137 @@ export async function POST(request) {
     }
 
     const body = await request.json().catch(() => ({}));
-    const menuItemId = Number(body.menuItemId);
+    const action = body.action || (body.inventoryId ? 'add_batch' : body.itemName ? 'new_item' : 'add_batch');
     const qty = Number(body.quantity ?? body.qty);
-    const unit = String(body.unit || 'pcs').trim() || 'pcs';
     const expiry = body.expiry ? String(body.expiry).trim() : null;
+    const today = getManilaTodayStr();
 
-    if (!Number.isInteger(menuItemId) || menuItemId <= 0) {
-      return NextResponse.json({ message: 'Please select a valid menu item.' }, { status: 400 });
-    }
     if (!Number.isFinite(qty) || qty <= 0) {
       return NextResponse.json({ message: 'Initial stock must be greater than 0.' }, { status: 400 });
     }
-    if (expiry) {
-      const today = getManilaTodayStr();
-      if (expiry < today) {
-        return NextResponse.json({ message: 'Expiry date cannot be in the past.' }, { status: 400 });
-      }
+    if (expiry && expiry < today) {
+      return NextResponse.json({ message: 'Expiry date cannot be in the past.' }, { status: 400 });
     }
 
     const supabase = createServerSupabase();
+    const nowIso = new Date().toISOString();
+    const batchCode = formatManilaBatchCode(today);
 
-    const { data: menuItem, error: menuErr } = await supabase
-      .from('tbl_MenuItem')
-      .select('menu_item_id, item_name, inventory_id')
-      .eq('menu_item_id', menuItemId)
+    if (action === 'add_batch') {
+      const inventoryId = Number(body.inventoryId);
+      if (!Number.isInteger(inventoryId) || inventoryId <= 0) {
+        return NextResponse.json({ message: 'Please select an existing inventory item.' }, { status: 400 });
+      }
+
+      const { data: existing, error: invLookupErr } = await supabase
+        .from('tbl_Inventory')
+        .select('*')
+        .eq('inventory_id', inventoryId)
+        .maybeSingle();
+
+      if (invLookupErr || !existing) {
+        return NextResponse.json({ message: 'Selected inventory item was not found.' }, { status: 404 });
+      }
+
+      const { data: createdBatch, error: batchErr } = await supabase
+        .from('tbl_InventoryBatch')
+        .insert({
+          inventory_id: existing.inventory_id,
+          batch_code: batchCode,
+          received_quantity: qty,
+          remaining_quantity: qty,
+          expiration_date: expiry,
+          received_at: nowIso,
+          status: 'active',
+        })
+        .select()
+        .single();
+
+      if (batchErr) {
+        return NextResponse.json(
+          { message: batchErr.message || 'Failed to create inventory batch.' },
+          { status: 500 }
+        );
+      }
+
+      const currentQty = Number(existing.quantity) || 0;
+      const newQty = Number((currentQty + qty).toFixed(2));
+      const threshold = Math.max(
+        Number(existing.low_stock_threshold) || 0,
+        Number((newQty * LOW_STOCK_RATIO).toFixed(2))
+      );
+      const nextStatus = computeStatus(newQty, threshold);
+      let nextExpiration = existing.expiration || null;
+      if (expiry && (!nextExpiration || expiry < String(nextExpiration).slice(0, 10))) {
+        nextExpiration = expiry;
+      }
+
+      const { data: updatedInv, error: updateErr } = await supabase
+        .from('tbl_Inventory')
+        .update({
+          quantity: newQty,
+          low_stock_threshold: threshold,
+          status: nextStatus,
+          expiration: nextExpiration,
+          last_updated_at: nowIso,
+        })
+        .eq('inventory_id', existing.inventory_id)
+        .select()
+        .single();
+
+      if (updateErr) {
+        return NextResponse.json(
+          { message: updateErr.message || 'Batch created, but failed to update inventory total.' },
+          { status: 500 }
+        );
+      }
+
+      await supabase.from('tbl_InventoryTransaction').insert({
+        inventory_id: existing.inventory_id,
+        staff_id: actor.staffId || null,
+        adjustment_type: 'Restock',
+        quantity_change: qty,
+      });
+
+      return NextResponse.json({ item: updatedInv, batch: createdBatch }, { status: 201 });
+    }
+
+    // action === 'new_item'
+    const itemName = String(body.itemName || '').trim();
+    const category = String(body.category || '').trim();
+    const unit = String(body.unit || '').trim();
+
+    if (!itemName) {
+      return NextResponse.json({ message: 'Item name is required.' }, { status: 400 });
+    }
+    if (!category) {
+      return NextResponse.json({ message: 'Please select a category.' }, { status: 400 });
+    }
+    if (!unit) {
+      return NextResponse.json({ message: 'Please select a unit.' }, { status: 400 });
+    }
+
+    let dupQuery = await supabase
+      .from('tbl_Inventory')
+      .select('inventory_id')
+      .ilike('item_name', itemName)
+      .is('deleted_at', null)
       .maybeSingle();
 
-    if (menuErr || !menuItem) {
-      return NextResponse.json({ message: 'Selected menu item was not found.' }, { status: 404 });
+    if (
+      dupQuery.error &&
+      (dupQuery.error.code === '42703' || String(dupQuery.error.message || '').includes('deleted_at'))
+    ) {
+      dupQuery = await supabase
+        .from('tbl_Inventory')
+        .select('inventory_id')
+        .ilike('item_name', itemName)
+        .maybeSingle();
     }
-    if (menuItem.inventory_id) {
+
+    if (dupQuery.data) {
       return NextResponse.json(
-        { message: `${menuItem.item_name} is already tracked in inventory.` },
+        { message: `${itemName} already exists in inventory. Use Add Batch instead.` },
         { status: 409 }
       );
     }
@@ -151,41 +272,68 @@ export async function POST(request) {
     const threshold = Number((qty * LOW_STOCK_RATIO).toFixed(2));
     const status = computeStatus(qty, threshold);
 
-    const { data: created, error: invError } = await supabase
+    let invInsert = await supabase
       .from('tbl_Inventory')
       .insert({
-        item_name: menuItem.item_name,
+        item_name: itemName,
+        category,
         quantity: qty,
         unit,
         expiration: expiry,
         low_stock_threshold: threshold,
         status,
-        last_updated_at: new Date().toISOString(),
+        last_updated_at: nowIso,
       })
       .select()
       .single();
 
-    if (invError || !created) {
+    if (
+      invInsert.error &&
+      (invInsert.error.code === '42703' || String(invInsert.error.message || '').includes('category'))
+    ) {
+      invInsert = await supabase
+        .from('tbl_Inventory')
+        .insert({
+          item_name: itemName,
+          quantity: qty,
+          unit,
+          expiration: expiry,
+          low_stock_threshold: threshold,
+          status,
+          last_updated_at: nowIso,
+        })
+        .select()
+        .single();
+    }
+
+    if (invInsert.error || !invInsert.data) {
       return NextResponse.json(
-        { message: invError?.message || 'Failed to add inventory item.' },
+        { message: invInsert.error?.message || 'Failed to create inventory item.' },
         { status: 500 }
       );
     }
 
-    const { error: linkError } = await supabase
-      .from('tbl_MenuItem')
-      .update({ inventory_id: created.inventory_id, is_available: true })
-      .eq('menu_item_id', menuItem.menu_item_id);
+    const created = invInsert.data;
 
-    if (linkError) {
-      await supabase.from('tbl_Inventory').delete().eq('inventory_id', created.inventory_id);
-      return NextResponse.json(
-        { message: linkError.message || 'Failed to link menu item to inventory.' },
-        { status: 500 }
-      );
+    const { data: createdBatch, error: batchErr } = await supabase
+      .from('tbl_InventoryBatch')
+      .insert({
+        inventory_id: created.inventory_id,
+        batch_code: batchCode,
+        received_quantity: qty,
+        remaining_quantity: qty,
+        expiration_date: expiry,
+        received_at: nowIso,
+        status: 'active',
+      })
+      .select()
+      .single();
+
+    if (batchErr) {
+      console.error('Initial batch insert warning:', batchErr);
     }
 
-    let txRes = await supabase.from('tbl_InventoryTransaction').insert({
+    const txRes = await supabase.from('tbl_InventoryTransaction').insert({
       inventory_id: created.inventory_id,
       staff_id: actor.staffId || null,
       adjustment_type: 'Initial Stock',
@@ -201,11 +349,11 @@ export async function POST(request) {
       });
     }
 
-    return NextResponse.json({ item: created }, { status: 201 });
+    return NextResponse.json({ item: created, batch: createdBatch || null }, { status: 201 });
   } catch (err) {
     console.error('Error in POST /api/inventory:', err);
     return NextResponse.json(
-      { message: 'Unable to add inventory item.', error: err.message },
+      { message: 'Unable to save inventory item.', error: err.message },
       { status: 500 }
     );
   }

@@ -53,14 +53,26 @@ async function fetchBillsList() {
     queues = Object.fromEntries((qs || []).map((q) => [q.queue_id, q]));
   }
 
-  // 3. Load paid orders/add-ons for these billing tables during their current sitting
+  // 3. Load completed add-on orders for these billing tables during their current sitting
   const tableIds = billingTables.map((t) => t.table_id);
   const ordersByTableId = new Map();
   if (tableIds.length > 0) {
-    const { data: orderRows } = await supabase
+    let { data: orderRows, error: ordErr } = await supabase
       .from('tbl_Order')
-      .select('order_id, table_id, created_on, tbl_OrderItem ( quantity, price_at_order )')
+      .select(
+        'order_id, table_id, session_id, order_type, status, created_on, tbl_OrderItem ( menu_item_id, quantity, price_at_order, tbl_MenuItem ( item_name ) )'
+      )
       .in('table_id', tableIds);
+
+    if (ordErr) {
+      const retry = await supabase
+        .from('tbl_Order')
+        .select(
+          'order_id, table_id, order_type, status, created_on, tbl_OrderItem ( menu_item_id, quantity, price_at_order, tbl_MenuItem ( item_name ) )'
+        )
+        .in('table_id', tableIds);
+      orderRows = retry.data;
+    }
 
     for (const row of orderRows || []) {
       const tid = Number(row.table_id);
@@ -86,14 +98,43 @@ async function fetchBillsList() {
     const seatedAt = starts.length ? Math.min(...starts) : null;
 
     let addonsTotal = 0;
+    const addonMap = new Map();
     for (const t of g.tables) {
       const tableStartMs = t.start_time ? new Date(t.start_time).getTime() : 0;
       const tOrders = ordersByTableId.get(Number(t.table_id)) || [];
       for (const ord of tOrders) {
-        const ordMs = ord.created_on ? new Date(ord.created_on).getTime() : 0;
-        if (tableStartMs && ordMs && ordMs < tableStartMs - 5000) continue;
+        if (String(ord.status || '').trim().toLowerCase() !== 'completed') continue;
+        if (String(ord.order_type || '').trim().toLowerCase() === 'initial') continue;
+
+        if (t.current_session_id && ord.session_id) {
+          if (String(ord.session_id) !== String(t.current_session_id)) continue;
+        } else {
+          const ordMs = ord.created_on ? new Date(ord.created_on).getTime() : 0;
+          if (tableStartMs && ordMs && ordMs < tableStartMs - 5000) continue;
+        }
+
         for (const item of ord.tbl_OrderItem || []) {
-          addonsTotal += (Number(item.price_at_order) || 0) * (Number(item.quantity) || 0);
+          const qty = Number(item.quantity) || 0;
+          const unitPrice = Number(item.price_at_order) || 0;
+          if (qty <= 0) continue;
+          const subtotal = unitPrice * qty;
+          addonsTotal += subtotal;
+
+          const itemName = item.tbl_MenuItem?.item_name || `Item #${item.menu_item_id || ''}`.trim();
+          const mapKey = `${item.menu_item_id ?? itemName}-${unitPrice}`;
+          const existing = addonMap.get(mapKey);
+          if (existing) {
+            existing.quantity += qty;
+            existing.subtotal += subtotal;
+          } else {
+            addonMap.set(mapKey, {
+              key: mapKey,
+              name: itemName,
+              quantity: qty,
+              unitPrice,
+              subtotal,
+            });
+          }
         }
       }
     }
@@ -106,6 +147,7 @@ async function fetchBillsList() {
       seatedAt,
       baseTotal,
       addonsTotal,
+      addonItems: [...addonMap.values()],
       total: baseTotal + addonsTotal,
     };
   });
