@@ -413,6 +413,43 @@ function closeAll() {
                   <span>Payment method</span>
                   <span>{selectedBill.paymentMethod || 'Cash'}</span>
                 </div>
+                {selectedBill?.paymentMethod?.toLowerCase() === 'gcash' &&
+                selectedBill?.paymentProofUrl && (
+                  <div
+                    style={{
+                      marginTop: '14px',
+                      padding: '12px',
+                      border: '1px solid #e5e7eb',
+                      borderRadius: '8px',
+                      background: '#fafafa',
+                    }}
+                  >
+                    <strong>GCash Payment Receipt</strong>
+
+                    <div style={{ marginTop: '10px' }}>
+                      <img
+                        src={selectedBill.paymentProofUrl}
+                        alt="GCash Receipt"
+                        style={{
+                          width: '100%',
+                          maxWidth: '320px',
+                          border: '1px solid #ddd',
+                          borderRadius: '8px',
+                        }}
+                      />
+                    </div>
+
+                    <div style={{ marginTop: '10px' }}>
+                      <a
+                        href={selectedBill.paymentProofUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open Full Receipt
+                      </a>
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -425,7 +462,14 @@ function closeAll() {
               className="btn primary"
               id="confirmPayBtn"
               type="button"
-              disabled={!selectedBill || isPaying}
+              disabled={
+                !selectedBill ||
+                isPaying ||
+                (
+                  selectedBill.paymentMethod?.toLowerCase() === 'gcash' &&
+                  !selectedBill.paymentProofUrl
+                )
+              }
               onClick={handleConfirmPayment}
             >
               <CashierIcon name="check" />

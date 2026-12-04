@@ -286,7 +286,10 @@ export default function CustomerTablesidePage({ params }) {
   };
 
   // Send Bill Out ping to Front Desk / Cashier without changing database table_status
-  const handleRequestBillOut = async (paymentMethod) => {
+  const handleRequestBillOut = async (
+    paymentMethod,
+    proofUrl = null
+  ) => {
     if (!session || !tableData?.isOccupied) {
       await loadData();
       return false;
@@ -299,9 +302,9 @@ export default function CustomerTablesidePage({ params }) {
         body: JSON.stringify({
           sessionId: session.getSessionId(),
           paymentMethod,
+          proofUrl,
         }),
       });
-
       const result = await res.json();
       if (!res.ok || !result.success) {
         alert(result.message || 'Unable to send bill out request.');

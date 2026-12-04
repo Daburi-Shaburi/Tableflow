@@ -9,11 +9,20 @@ export async function POST(request, { params }) {
   try {
     const { token } = await params;
     const body = await request.json().catch(() => ({}));
-    const { sessionId, paymentMethod } = body;
-
+    const {
+      sessionId,
+      paymentMethod,
+      proofUrl
+    } = body;
     const service = createTablesideOrderService();
-    const result = await service.requestBillOut(token, { sessionId, paymentMethod });
-
+    const result = await service.requestBillOut(
+      token,
+      {
+        sessionId,
+        paymentMethod,
+        proofUrl
+      }
+    );
     if (!result.success) {
       return NextResponse.json(
         {

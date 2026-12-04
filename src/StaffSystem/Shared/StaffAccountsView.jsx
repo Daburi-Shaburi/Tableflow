@@ -7,6 +7,7 @@ const INITIAL_REG_FORM = {
   firstName: '',
   middleName: '',
   lastName: '',
+  extensionName: '',
   birthday: '',
   age: '',
   address: '',
@@ -51,9 +52,16 @@ function getMaxAdultBirthday() {
 
 function getFullName(acc) {
   if (acc.full_name) return acc.full_name;
+
   return (
-    [acc.first_name, acc.middle_name, acc.last_name].filter(Boolean).join(' ') ||
-    '—'
+    [
+      acc.first_name,
+      acc.middle_name,
+      acc.last_name,
+      acc.extension_name,
+    ]
+      .filter(Boolean)
+      .join(' ') || '—'
   );
 }
 
@@ -895,7 +903,33 @@ export default function StaffAccountsView({
                   </div>
                   <p className="field-error">{regFieldErrors.lastName || ''}</p>
                 </div>
+                <div className="field field--third" data-field="extensionName">
+                  <div className="input-wrap">
+                    <div className="field field--third" data-field="extensionName">
+                      <label htmlFor="reg-extension">
+                        Suffix / Extension Name
+                        <span className="label-hint">(optional)</span>
+                      </label>
 
+                      <div className="input-wrap">
+                        <input
+                          className="input"
+                          type="text"
+                          id="reg-extension"
+                          maxLength={10}
+                          placeholder="e.g. Jr., Sr., II, III"
+                          value={regForm.extensionName}
+                          onChange={(e) =>
+                            handleRegFieldChange('extensionName', e.target.value)
+                          }
+                        />
+                      </div>
+
+                      <p className="field-error" />
+                    </div>
+                  </div>
+                  <p className="field-error" />
+                </div>
                 <div
                   className={`field field--third${
                     regFieldErrors.birthday ||
@@ -1048,7 +1082,10 @@ export default function StaffAccountsView({
                   }`}
                   data-field="email"
                 >
-                  <label htmlFor="reg-email">Email Address</label>
+                  <label htmlFor="reg-email">
+                    Email Address
+                    <span className="label-hint">(optional)</span>
+                  </label>
                   <div className="input-wrap">
                     <svg className="icon input-icon">
                       <use href="#icon-mail" />

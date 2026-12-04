@@ -95,6 +95,9 @@ export async function POST(request) {
     const firstName = String(body.firstName || '').trim();
     const middleName = String(body.middleName || '').trim();
     const lastName = String(body.lastName || '').trim();
+    const extensionName = String(
+      body.extensionName || ''
+    ).trim();
     const birthday = String(body.birthday || '').trim();
     const address = String(body.address || '').trim();
     const email = String(body.email || '').trim();
@@ -196,6 +199,7 @@ export async function POST(request) {
       first_name: firstName,
       middle_name: middleName || null,
       last_name: lastName,
+      extension_name: extensionName || null,
       role,
     };
 

@@ -346,7 +346,13 @@ export default class TableRepository {
    * @param {{ paymentMethod?: string }} [options]
    * @returns {Promise<Table>}
    */
-  async save(table, { paymentMethod = 'cash' } = {}) {
+  async save(
+    table,
+    {
+      paymentMethod = 'cash',
+      paymentProofUrl = null,
+    } = {}
+  ) {
     const numId = table.getId();
     const corePayload = {
       table_status: table.getStatus(),
@@ -383,6 +389,18 @@ export default class TableRepository {
     }
 
     const savedRow = updateRes.data;
+    if (
+      savedRow.queue_id &&
+      (paymentMethod || paymentProofUrl)
+    ) {
+      await this.#supabase
+        .from('tbl_queue')
+        .update({
+          payment_method: paymentMethod,
+          payment_proof_url: paymentProofUrl,
+        })
+        .eq('queue_id', savedRow.queue_id);
+    }
     if (table.getToken()) {
       LocalStateStore.setToken(numId, table.getToken());
     }

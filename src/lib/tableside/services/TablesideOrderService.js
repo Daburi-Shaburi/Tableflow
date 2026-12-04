@@ -160,7 +160,14 @@ export default class TablesideOrderService {
    * @param {string} token
    * @param {{ sessionId?: string|null, paymentMethod?: string }} params
    */
-  async requestBillOut(token, { sessionId = null, paymentMethod = 'cash' } = {}) {
+  async requestBillOut(
+    token,
+    {
+      sessionId = null,
+      paymentMethod = 'cash',
+      proofUrl = null,
+    } = {}
+  ) {
     const table = await this.getTableByToken(token);
 
     if (!table) {
@@ -191,7 +198,13 @@ export default class TablesideOrderService {
     }
 
     table.pingBillingOut();
-    const saved = await this.#tableRepo.save(table, { paymentMethod });
+    const saved = await this.#tableRepo.save(
+      table,
+      {
+        paymentMethod,
+        paymentProofUrl: proofUrl,
+      }
+    );
     await this.#orderRepo.cancelPendingOrdersForSession(table.getId(), activeSessionId);
     await this.#tableRepo.cancelPendingAssistanceRequests(table.getId());
 

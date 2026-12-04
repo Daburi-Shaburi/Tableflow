@@ -66,7 +66,9 @@ export default function TablesideOrderView({
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'gcash'
-  const [activeModal, setActiveModal] = useState(null); // null | 'item' | 'time-warning' | 'time-up' | 'assist-ask' | 'assist-done' | 'assist-completed' | 'pay-confirm' | 'thanks'
+  const [paymentProof, setPaymentProof] = useState(null);
+  const [uploadingProof, setUploadingProof] = useState(false);
+  const [activeModal, setActiveModal] = useState(null); // null | 'item' | 'time-warning' | 'time-up' | 'assist-ask' | 'assist-done' | 'assist-completed' | 'pay-confirm' | 'thanks' | 'gcash-upload'
   const [selectedItem, setSelectedItem] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [submittingOrder, setSubmittingOrder] = useState(false);
@@ -336,7 +338,69 @@ export default function TablesideOrderView({
       clearInterval(poll);
     };
   }, [tableId, isClosed]);
+  async function uploadPaymentProof() {
 
+    if (!paymentProof) return null;
+
+    const fileName =
+      `${Date.now()}-${paymentProof.name}`;
+
+    const { error } = await supabase.storage
+      .from('payment-proofs')
+      .upload(fileName, paymentProof);
+
+    if (error) {
+      throw error;
+    }
+
+    const { data } = supabase.storage
+      .from('payment-proofs')
+      .getPublicUrl(fileName);
+
+    return data.publicUrl;
+  }
+  async function handleReceiptUpload() {
+
+    try {
+
+      if (!paymentProof) {
+
+        alert(
+          'Please select a receipt.'
+        );
+
+        return;
+      }
+
+      setUploadingProof(true);
+
+      const proofUrl =
+        await uploadPaymentProof();
+
+      const ok =
+        await onRequestBillOut?.(
+          'gcash',
+          proofUrl
+        );
+
+      if (ok !== false) {
+
+        setActiveModal('thanks');
+      }
+
+    } catch (error) {
+
+      console.error(error);
+
+      alert(
+        'Upload failed.'
+      );
+
+    } finally {
+
+      setUploadingProof(false);
+    }
+  }
   return (
     <div>
       {/* ICON LIBRARY */}
@@ -1278,15 +1342,26 @@ export default function TablesideOrderView({
                 type="button"
                 className="button button--primary"
                 id="pay-confirm-button"
-                onClick={async () => {
-                  const ok = onRequestBillOut
-                    ? await onRequestBillOut(paymentMethod)
-                    : true;
-                  if (ok !== false) {
-                    setActiveModal(null);
-                  } else {
-                    setActiveModal(null);
+                onClick={() => {
+
+                  if (
+                    paymentMethod === 'gcash'
+                  ) {
+
+                    setActiveModal(
+                      'gcash-upload'
+                    );
+
+                    return;
                   }
+
+                  onRequestBillOut?.(
+                    'cash'
+                  );
+
+                  setActiveModal(
+                    'thanks'
+                  );
                 }}
               >
                 Confirm
@@ -1294,7 +1369,78 @@ export default function TablesideOrderView({
             </div>
           </div>
         </section>
+        {/* GCASH UPLOAD MODAL */}
 
+        <section
+          className="modal"
+          id="modal-gcash-upload"
+          role="dialog"
+          aria-modal="true"
+          hidden={activeModal !== 'gcash-upload'}
+        >
+          <div className="modal-bar" />
+
+          <div className="modal-body modal-body--center">
+
+            <svg className="icon icon--huge">
+              <use href="#icon-gcash" />
+            </svg>
+
+            <h2 className="modal-title">
+              Upload GCash Receipt
+            </h2>
+
+            <p className="modal-text">
+              After paying through GCash,
+              upload a screenshot of your receipt.
+            </p>
+
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/jpg"
+              onChange={(e) =>
+                setPaymentProof(
+                  e.target.files?.[0] || null
+                )
+              }
+            />
+
+            {paymentProof && (
+              <p
+                style={{
+                  marginTop: '12px',
+                  color: '#228B22',
+                  fontWeight: 600
+                }}
+              >
+                Selected: {paymentProof.name}
+              </p>
+            )}
+
+            <div className="modal-buttons">
+
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={() =>
+                  setActiveModal(null)
+                }
+              >
+                Upload Later
+              </button>
+
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={handleReceiptUpload}
+              >
+                Upload Receipt
+              </button>
+
+            </div>
+
+          </div>
+        </section>       
         {/* THANKS MODAL */}
         <section
           className="modal"
