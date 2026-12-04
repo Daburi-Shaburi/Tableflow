@@ -877,3 +877,54 @@ button { font-family: inherit; color: inherit; cursor: pointer; touch-action: ma
     padding: 16px;
   }
 }
+/* ---------- THERMAL RECEIPT (preview + print) ---------- */
+.receipt-wrap {
+  background: #d9d2cb;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.paper-toggle { display: flex; gap: 6px; }
+.paper-toggle__btn {
+  padding: 6px 14px;
+  border: 1px solid #9b3d28;
+  border-radius: 999px;
+  background: #fff;
+  color: #9b3d28;
+  font-weight: 600;
+  cursor: pointer;
+}
+.paper-toggle__btn.is-active { background: #9b3d28; color: #fff; }
+
+.thermal {
+  box-sizing: border-box;
+  background: #fff;
+  color: #000;
+  font-family: "Courier New", Courier, monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  box-shadow: 0 6px 18px rgba(60, 20, 10, 0.2);
+}
+.thermal--80 { width: 80mm; padding: 5mm 4mm; }
+.thermal--58 { width: 58mm; padding: 4mm 3mm; font-size: 11px; }
+
+.th-center { text-align: center; }
+.th-bold { font-weight: 700; }
+.th-big { font-size: 1.2em; font-weight: 700; }
+.th-row { display: flex; justify-content: space-between; gap: 8px; }
+.th-row span:first-child { flex: 1; overflow-wrap: anywhere; }
+.th-row span:last-child { text-align: right; white-space: nowrap; }
+.th-hr { border-top: 1px dashed #000; margin: 6px 0; }
+
+@media print {
+  html, body { width: auto; background: #fff; }
+  #printArea {
+    position: static !important;
+    width: auto !important;
+    padding: 0 !important;
+  }
+  #printArea .thermal { box-shadow: none; margin: 0; }
+}

@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import '../../style/cashier.css';
 import '../../style/cashier-responsive.css';
 import { useStaffHeader } from '../Shared/useStaffHeader';
+import TransactionHistory from './TransactionHistory';
 import useBillRequests, {
-  PAYMENT_METHODS,
   PRICE_PER_PAX,
   formatDuration,
   formatPeso,
@@ -64,32 +65,72 @@ function paxLabel(pax) {
   return `${pax} ${pax === 1 ? 'person' : 'people'}`;
 }
 
-function ReceiptContent({ receipt }) {
-  if (!receipt) return null;
-  return (
-    <div className="receipt-sheet">
-      <h4>UNLTD 199 Samgyupsal Korean Grill House</h4>
-      <p className="receipt-sheet__sub">
-        Official Receipt{receipt.transactionId ? ` · #${receipt.transactionId}` : ''}
-      </p>
-      <div className="pay-row"><span>{tableLabel(receipt)}</span><span>{receipt.queueNumber || '-'}</span></div>
-      <div className="pay-row"><span>Group size</span><span>{paxLabel(receipt.pax)}</span></div>
-      <div className="pay-row">
-        <span>{receipt.pax} × {formatPeso(PRICE_PER_PAX)}</span>
-        <span>{formatPeso(receipt.baseTotal ?? receipt.pax * PRICE_PER_PAX)}</span>
+function AddonRows({ items, total }) {
+  if (items && items.length > 0) {
+    return items.map((it) => (
+      <div className="pay-row" key={it.key}>
+        <span>{it.quantity} × {it.name}</span>
+        <span>{formatPeso(it.subtotal)}</span>
       </div>
-      {Number(receipt.addonsTotal) > 0 && (
-        <div className="pay-row">
-          <span>Orders &amp; Add-ons</span>
-          <span>{formatPeso(receipt.addonsTotal)}</span>
-        </div>
-      )}
-      <div className="pay-row"><span>Payment method</span><span>{receipt.paymentMethod}</span></div>
-      <div className="pay-row pay-row--total"><span>Total paid</span><span>{formatPeso(receipt.total)}</span></div>
-      <p className="receipt-sheet__sub">
+    ));
+  }
+  if (Number(total) > 0) {
+    return (
+      <div className="pay-row">
+        <span>Orders &amp; Add-ons</span>
+        <span>{formatPeso(total)}</span>
+      </div>
+    );
+  }
+  return null;
+}
+
+function ReceiptContent({ receipt, paper = 80 }) {
+  if (!receipt) return null;
+  const baseTotal = receipt.baseTotal ?? receipt.pax * PRICE_PER_PAX;
+  const items = receipt.addonItems || [];
+
+  return (
+    <div className={`thermal thermal--${paper}`}>
+      <div className="th-center th-big">UNLTD 199</div>
+      <div className="th-center">Samgyupsal Korean Grill House</div>
+      <div className="th-center th-bold">OFFICIAL RECEIPT</div>
+      {receipt.transactionId ? (
+        <div className="th-center">#{receipt.transactionId}</div>
+      ) : null}
+
+      <div className="th-hr" />
+      <div className="th-row"><span>{tableLabel(receipt)}</span><span>{receipt.queueNumber || '-'}</span></div>
+      <div className="th-row"><span>Guests</span><span>{receipt.pax}</span></div>
+
+      <div className="th-hr" />
+      <div className="th-row">
+        <span>{receipt.pax} x {formatPeso(PRICE_PER_PAX)}</span>
+        <span>{formatPeso(baseTotal)}</span>
+      </div>
+      {items.length > 0
+        ? items.map((it) => (
+            <div className="th-row" key={it.key}>
+              <span>{it.quantity} x {it.name}</span>
+              <span>{formatPeso(it.subtotal)}</span>
+            </div>
+          ))
+        : Number(receipt.addonsTotal) > 0 && (
+            <div className="th-row">
+              <span>Orders &amp; Add-ons</span>
+              <span>{formatPeso(receipt.addonsTotal)}</span>
+            </div>
+          )}
+
+      <div className="th-hr" />
+      <div className="th-row th-bold th-big"><span>TOTAL</span><span>{formatPeso(receipt.total)}</span></div>
+      <div className="th-row"><span>Payment</span><span>{receipt.paymentMethod}</span></div>
+
+      <div className="th-hr" />
+      <div className="th-center">
         {new Date(receipt.paidAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
-      </p>
-      <p className="receipt-sheet__sub">Thank you for dining with us!</p>
+      </div>
+      <div className="th-center">Thank you for dining with us!</div>
     </div>
   );
 }
@@ -97,38 +138,58 @@ function ReceiptContent({ receipt }) {
 export default function CashierDashboard({ user, onLogout, staffId = null }) {
   const { currentTime, firstName } = useStaffHeader(user, 'Cashier');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [view, setView] = useState('bills'); // 'bills' | 'history'
   const [activeModal, setActiveModal] = useState(null); // null | 'pay' | 'receipt' | 'confirm'
-  const [selectedBill, setSelectedBill] = useState(null);
+  const [selectedKey, setSelectedKey] = useState(null);
   const [receipt, setReceipt] = useState(null);
   const [isPaying, setIsPaying] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState('Cash');
+  const [paperMm, setPaperMm] = useState(80); // 80 or 58 (your printer's paper width)
+  const [mounted, setMounted] = useState(false);
+useEffect(() => setMounted(true), []);
 
   const { bills, loading, error, now, completeBilling } = useBillRequests();
+  const selectedBill = bills.find((b) => b.key === selectedKey) ?? null;
 
   function openBill(bill) {
-    setSelectedBill(bill);
-    setActiveModal('pay');
-  }
+  setSelectedKey(bill.key);
+  setActiveModal('pay');
+}
 
-  function closeAll() {
-    setActiveModal(null);
-    setSelectedBill(null);
-    setReceipt(null);
-    setPaymentMethod('Cash');
+function closeAll() {
+  setActiveModal(null);
+  setSelectedKey(null);
+  setReceipt(null);
+}
+
+  // Sizes the printed page to the receipt itself (width = paper, height = receipt length)
+  function handlePrint() {
+    const el = document.querySelector('#receiptBody .thermal');
+    const px = el ? el.getBoundingClientRect().height : 0;
+    const heightMm = Math.ceil((px * 25.4) / 96) + 4; // small slack so it never spills to a 2nd page
+    let tag = document.getElementById('print-page-size');
+    if (!tag) {
+      tag = document.createElement('style');
+      tag.id = 'print-page-size';
+      document.head.appendChild(tag);
+    }
+    tag.textContent = `@media print { @page { size: ${paperMm}mm ${heightMm}mm; margin: 0; } }`;
+    window.print();
   }
 
   async function handleConfirmPayment() {
-    if (!selectedBill || isPaying) return;
+    const billToPay = selectedBill;
+    if (!billToPay || isPaying) return;
+    const paymentMethod = billToPay.paymentMethod || 'Cash';
     setIsPaying(true);
     const resolvedStaffId = staffId ?? user?.id ?? user?.user_id ?? null;
-    const transactionId = await completeBilling(selectedBill, {
+    const transactionId = await completeBilling(billToPay, {
       paymentMethod,
       staffId: resolvedStaffId,
     });
     setIsPaying(false);
     if (transactionId === null || transactionId === undefined) return;
 
-    setReceipt({ ...selectedBill, transactionId, paymentMethod, paidAt: Date.now() });
+    setReceipt({ ...billToPay, transactionId, paymentMethod, paidAt: Date.now() });
     setActiveModal('receipt');
   }
 
@@ -191,12 +252,28 @@ export default function CashierDashboard({ user, onLogout, staffId = null }) {
         <ul className="drawer-list">
           <li>
             <button
-              className="drawer-item drawer-item--active"
+              className={`drawer-item ${view === 'bills' ? 'drawer-item--active' : ''}`}
               type="button"
-              onClick={() => setDrawerOpen(false)}
+              onClick={() => {
+                setView('bills');
+                setDrawerOpen(false);
+              }}
             >
               <CashierIcon name="receipt" />
               Bill requests
+            </button>
+          </li>
+          <li>
+            <button
+              className={`drawer-item ${view === 'history' ? 'drawer-item--active' : ''}`}
+              type="button"
+              onClick={() => {
+                setView('history');
+                setDrawerOpen(false);
+              }}
+            >
+              <CashierIcon name="clock" />
+              Transaction history
             </button>
           </li>
         </ul>
@@ -218,6 +295,9 @@ export default function CashierDashboard({ user, onLogout, staffId = null }) {
         </ul>
       </nav>
 
+      {view === 'history' ? (
+        <TransactionHistory />
+      ) : (
       <main className="page">
         <div className="page-title">
           <div className="title-badge">
@@ -268,6 +348,7 @@ export default function CashierDashboard({ user, onLogout, staffId = null }) {
           </div>
         </section>
       </main>
+      )}
 
       {/* Payment modal */}
       <div className="overlay" id="payOverlay" hidden={activeModal !== 'pay'}>
@@ -307,21 +388,12 @@ export default function CashierDashboard({ user, onLogout, staffId = null }) {
                 </div>
                 <div className="pay-row">
                   <span>{selectedBill.pax} × {formatPeso(PRICE_PER_PAX)}</span>
-                  <span>{formatPeso(selectedBill.total)}</span>
+                  <span>{formatPeso(selectedBill.baseTotal)}</span>
                 </div>
+                <AddonRows items={selectedBill.addonItems} total={selectedBill.addonsTotal} />
                 <div className="pay-row">
                   <span>Payment method</span>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    disabled={isPaying}
-                  >
-                    {PAYMENT_METHODS.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
+                  <span>{selectedBill.paymentMethod || 'Cash'}</span>
                 </div>
               </>
             )}
@@ -350,7 +422,7 @@ export default function CashierDashboard({ user, onLogout, staffId = null }) {
         <div className="modal narrow" role="dialog" aria-modal="true" aria-labelledby="receiptTitle">
           <div className="modal-head">
             <div>
-              <h3 id="receiptTitle">Digital receipt</h3>
+              <h3 id="receiptTitle">Receipt preview</h3>
               <p id="receiptSub">{receipt ? tableLabel(receipt) : ''}</p>
             </div>
             <button
@@ -363,14 +435,26 @@ export default function CashierDashboard({ user, onLogout, staffId = null }) {
             </button>
           </div>
           <div className="modal-body receipt-wrap" id="receiptBody">
-            <ReceiptContent receipt={receipt} />
+            <div className="paper-toggle" role="group" aria-label="Paper size">
+              {[80, 58].map((mm) => (
+                <button
+                  key={mm}
+                  type="button"
+                  className={`paper-toggle__btn ${paperMm === mm ? 'is-active' : ''}`}
+                  onClick={() => setPaperMm(mm)}
+                >
+                  {mm}mm
+                </button>
+              ))}
+            </div>
+            <ReceiptContent receipt={receipt} paper={paperMm} />
           </div>
           <div className="modal-foot">
             <button
               className="btn secondary"
               id="printBtn"
               type="button"
-              onClick={() => window.print()}
+              onClick={handlePrint}
             >
               <CashierIcon name="printer" />
               Print receipt
@@ -422,10 +506,14 @@ export default function CashierDashboard({ user, onLogout, staffId = null }) {
       </div>
 
       <div className="toasts" id="toasts" aria-live="polite" />
-      {/* Hidden copy of the receipt that is used when printing */}
-      <div id="printArea" aria-hidden="true">
-        <ReceiptContent receipt={receipt} />
-      </div>
+      {/* Print copy: rendered straight under <body> and sized to the thermal paper */}
+      {mounted &&
+        createPortal(
+          <div id="printArea" aria-hidden="true">
+            <ReceiptContent receipt={receipt} paper={paperMm} />
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

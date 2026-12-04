@@ -6,6 +6,9 @@ import '../../style/waiter-responsive.css';
 import { useStaffHeader } from '../Shared/useStaffHeader';
 import { formatManilaTime } from '../../lib/manilaDate';
 
+const ORDER_SELECT =
+  '*, tbl_Table ( table_number ), tbl_OrderItem ( order_item_id, quantity, tbl_MenuItem ( item_name ) )';
+
 export default function WaiterDashboard({ user, onLogout }) {
   const { currentTime, firstName } = useStaffHeader(user, 'Waiter');
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -18,7 +21,7 @@ export default function WaiterDashboard({ user, onLogout }) {
       const [{ data: orders, error: orderError }, assistRes] = await Promise.all([
         supabase
           .from('tbl_Order')
-          .select('*, tbl_Table ( table_number )')
+          .select(ORDER_SELECT)
           .in('order_type', ['Initial', 'Add-on'])
           .eq('status', 'Pending')
           .order('created_on', { ascending: true }),
@@ -42,7 +45,7 @@ export default function WaiterDashboard({ user, onLogout }) {
         const [{ data: orders }, assistRes] = await Promise.all([
           supabase
             .from('tbl_Order')
-            .select('*, tbl_Table ( table_number )')
+            .select(ORDER_SELECT)
             .in('order_type', ['Initial', 'Add-on'])
             .eq('status', 'Pending')
             .order('created_on', { ascending: true }),
@@ -279,6 +282,21 @@ export default function WaiterDashboard({ user, onLogout }) {
                     <p>
                       <strong>Status:</strong> {order.status}
                     </p>
+
+                    <div style={{ margin: '8px 0' }}>
+                      <strong>Items:</strong>
+                      {(order.tbl_OrderItem || []).length === 0 ? (
+                        <p style={{ margin: '4px 0' }}>No items found.</p>
+                      ) : (
+                        <ul style={{ margin: '4px 0', paddingLeft: '20px' }}>
+                          {order.tbl_OrderItem.map((item) => (
+                            <li key={item.order_item_id}>
+                              {item.quantity}× {item.tbl_MenuItem?.item_name ?? 'Unknown item'}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
 
                     <button
                       className="button button--primary"

@@ -8,6 +8,10 @@ export const PRICE_PER_PAX = 199;
 export const TRANSACTION_STATUS = 'Paid';
 export const PAYMENT_METHODS = ['Cash', 'GCash'];
 
+// false = bill every add-on the customer ordered (even if the waiter has not marked it done yet).
+// true  = bill only add-ons the waiter already marked Completed.
+const BILL_ONLY_COMPLETED_ORDERS = false;
+
 export function formatPeso(amount) {
   return `₱${Number(amount || 0).toLocaleString('en-PH', {
     minimumFractionDigits: 2,
@@ -57,29 +61,24 @@ async function fetchBillsList() {
   const tableIds = billingTables.map((t) => t.table_id);
   const ordersByTableId = new Map();
   if (tableIds.length > 0) {
-    let { data: orderRows, error: ordErr } = await supabase
-      .from('tbl_Order')
-      .select(
-        'order_id, table_id, session_id, order_type, status, created_on, tbl_OrderItem ( menu_item_id, quantity, price_at_order, tbl_MenuItem ( item_name ) )'
-      )
-      .in('table_id', tableIds);
+  const { data: orderRows, error: oErr } = await supabase
+    .from('tbl_Order')
+    .select(
+      'order_id, table_id, created_on, status, order_type, session_id, ' +
+        'tbl_OrderItem ( menu_item_id, quantity, price_at_order, tbl_MenuItem ( item_name ) )'
+    )
+    .in('table_id', tableIds);
 
-    if (ordErr) {
-      const retry = await supabase
-        .from('tbl_Order')
-        .select(
-          'order_id, table_id, order_type, status, created_on, tbl_OrderItem ( menu_item_id, quantity, price_at_order, tbl_MenuItem ( item_name ) )'
-        )
-        .in('table_id', tableIds);
-      orderRows = retry.data;
-    }
-
-    for (const row of orderRows || []) {
-      const tid = Number(row.table_id);
-      if (!ordersByTableId.has(tid)) ordersByTableId.set(tid, []);
-      ordersByTableId.get(tid).push(row);
-    }
+  if (oErr) {
+    throw new Error(oErr.message);
   }
+
+  for (const row of orderRows || []) {
+    const tid = Number(row.table_id);
+    if (!ordersByTableId.has(tid)) ordersByTableId.set(tid, []);
+    ordersByTableId.get(tid).push(row);
+  }
+}
 
   // 4. One bill per party (a party can have several tables)
   const groups = new Map();
@@ -103,7 +102,9 @@ async function fetchBillsList() {
       const tableStartMs = t.start_time ? new Date(t.start_time).getTime() : 0;
       const tOrders = ordersByTableId.get(Number(t.table_id)) || [];
       for (const ord of tOrders) {
-        if (String(ord.status || '').trim().toLowerCase() !== 'completed') continue;
+        const ordStatus = String(ord.status || '').trim().toLowerCase();
+        if (['cancelled', 'canceled', 'removed'].includes(ordStatus)) continue;
+        if (BILL_ONLY_COMPLETED_ORDERS && ordStatus !== 'completed') continue;
         if (String(ord.order_type || '').trim().toLowerCase() === 'initial') continue;
 
         if (t.current_session_id && ord.session_id) {
@@ -143,6 +144,11 @@ async function fetchBillsList() {
     return {
       ...g,
       queueNumber: q?.queue_number ?? null,
+      paymentMethod: (() => {
+        const raw = g.tables.map((t) => t.payment_method).find(Boolean);
+        if (!raw) return null;
+        return String(raw).toLowerCase() === 'gcash' ? 'GCash' : 'Cash';
+      })(),
       pax,
       seatedAt,
       baseTotal,
@@ -198,6 +204,12 @@ export default function useBillRequests() {
     const channel = supabase
       .channel('cashier-bill-requests')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_Table' }, () => {
+        if (!ignore) refresh();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_Order' }, () => {
+        if (!ignore) refresh();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_OrderItem' }, () => {
         if (!ignore) refresh();
       })
       .subscribe();
