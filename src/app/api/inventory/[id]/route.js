@@ -12,6 +12,42 @@ function computeStatus(qty, threshold) {
   return 'In Stock';
 }
 
+function sortBatchesFefo(rows) {
+  return [...(rows || [])].sort((a, b) => {
+    const aExp = a.expiration_date ? String(a.expiration_date).slice(0, 10) : '';
+    const bExp = b.expiration_date ? String(b.expiration_date).slice(0, 10) : '';
+    if (aExp && bExp && aExp !== bExp) return aExp.localeCompare(bExp);
+    if (aExp && !bExp) return -1;
+    if (!aExp && bExp) return 1;
+    const aRec = a.received_at ? new Date(a.received_at).getTime() : 0;
+    const bRec = b.received_at ? new Date(b.received_at).getTime() : 0;
+    if (aRec !== bRec) return aRec - bRec;
+    return (Number(a.batch_id) || 0) - (Number(b.batch_id) || 0);
+  });
+}
+
+async function syncInventoryEarliestExpiration(supabase, inventoryId) {
+  const { data: batchRows, error } = await supabase
+    .from('tbl_InventoryBatch')
+    .select('remaining_quantity, expiration_date')
+    .eq('inventory_id', inventoryId);
+
+  if (error || !Array.isArray(batchRows) || batchRows.length === 0) return null;
+
+  const activeExpiries = batchRows
+    .filter((b) => Number(b.remaining_quantity) > 0 && b.expiration_date)
+    .map((b) => String(b.expiration_date).slice(0, 10))
+    .sort((a, b) => a.localeCompare(b));
+
+  const earliest = activeExpiries.length > 0 ? activeExpiries[0] : null;
+  await supabase
+    .from('tbl_Inventory')
+    .update({ expiration: earliest })
+    .eq('inventory_id', inventoryId);
+
+  return earliest;
+}
+
 function canManageInventory(actor) {
   if (!actor) return false;
   return (
@@ -167,6 +203,10 @@ export async function PATCH(request, { params }) {
         );
       }
       updated = invRows[0];
+      const syncedExpiry = await syncInventoryEarliestExpiration(supabase, inventoryId);
+      if (syncedExpiry !== undefined) {
+        updated = { ...updated, expiration: syncedExpiry };
+      }
     } else {
       for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt++) {
         const { data: existing, error: fetchError } = await supabase
@@ -243,21 +283,20 @@ export async function PATCH(request, { params }) {
         );
       }
 
-      // Sync tbl_InventoryBatch.remaining_quantity starting from the oldest batch
+      // Sync tbl_InventoryBatch.remaining_quantity using FEFO (earliest expiration date first)
       if (quantityChange !== 0) {
-        const { data: batchRows } = await supabase
+        const { data: rawBatchRows } = await supabase
           .from('tbl_InventoryBatch')
           .select('*')
-          .eq('inventory_id', inventoryId)
-          .order('received_at', { ascending: true })
-          .order('batch_id', { ascending: true });
+          .eq('inventory_id', inventoryId);
 
-        if (Array.isArray(batchRows) && batchRows.length > 0) {
+        const batchRows = sortBatchesFefo(rawBatchRows);
+        if (batchRows.length > 0) {
           if (quantityChange > 0) {
-            const oldestActive =
+            const targetBatch =
               batchRows.find((b) => Number(b.remaining_quantity) > 0) || batchRows[0];
             const nextBatchQty = Number(
-              ((Number(oldestActive.remaining_quantity) || 0) + quantityChange).toFixed(4)
+              ((Number(targetBatch.remaining_quantity) || 0) + quantityChange).toFixed(4)
             );
             await supabase
               .from('tbl_InventoryBatch')
@@ -265,7 +304,7 @@ export async function PATCH(request, { params }) {
                 remaining_quantity: nextBatchQty,
                 status: nextBatchQty <= 0 ? 'depleted' : 'active',
               })
-              .eq('batch_id', oldestActive.batch_id);
+              .eq('batch_id', targetBatch.batch_id);
           } else {
             let remainingToDeduct = Math.abs(quantityChange);
             for (const b of batchRows) {
@@ -283,6 +322,11 @@ export async function PATCH(request, { params }) {
                 })
                 .eq('batch_id', b.batch_id);
             }
+          }
+
+          const syncedExpiry = await syncInventoryEarliestExpiration(supabase, inventoryId);
+          if (syncedExpiry !== undefined) {
+            updated = { ...updated, expiration: syncedExpiry };
           }
         }
       }

@@ -252,6 +252,19 @@ export default function InventoryDashboard({ user, onLogout }) {
       if (!map.has(key)) map.set(key, []);
       map.get(key).push(b);
     });
+    map.forEach((list) => {
+      list.sort((a, b) => {
+        const aExp = a.expiration_date ? String(a.expiration_date).slice(0, 10) : '';
+        const bExp = b.expiration_date ? String(b.expiration_date).slice(0, 10) : '';
+        if (aExp && bExp && aExp !== bExp) return aExp.localeCompare(bExp);
+        if (aExp && !bExp) return -1;
+        if (!aExp && bExp) return 1;
+        const aRec = a.received_at ? new Date(a.received_at).getTime() : 0;
+        const bRec = b.received_at ? new Date(b.received_at).getTime() : 0;
+        if (aRec !== bRec) return aRec - bRec;
+        return (Number(a.batch_id) || 0) - (Number(b.batch_id) || 0);
+      });
+    });
     return map;
   }, [batches]);
 
@@ -305,6 +318,20 @@ export default function InventoryDashboard({ user, onLogout }) {
     return { total: inventory.length, inCount, lowCount, outCount };
   }, [inventory]);
 
+  const getEffectiveExpiration = useCallback(
+    (item) => {
+      const itemBatches = batchesByInventoryId.get(Number(item?.inventory_id)) || [];
+      if (itemBatches.length > 0) {
+        const earliestActiveBatch = itemBatches.find(
+          (b) => Number(b.remaining_quantity) > 0 && b.expiration_date
+        );
+        return earliestActiveBatch?.expiration_date || null;
+      }
+      return item?.expiration || null;
+    },
+    [batchesByInventoryId]
+  );
+
   const filteredInventory = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = inventory.filter((item) => {
@@ -330,14 +357,23 @@ export default function InventoryDashboard({ user, onLogout }) {
       return true;
     });
 
-    const priority = { out: 0, low: 1, in: 2 };
     return [...list].sort((a, b) => {
-      const pa = priority[getStatusKey(getStatus(a.quantity, a.low_stock_threshold))];
-      const pb = priority[getStatusKey(getStatus(b.quantity, b.low_stock_threshold))];
-      if (pa !== pb) return pa - pb;
+      const aRawExp = getEffectiveExpiration(a);
+      const bRawExp = getEffectiveExpiration(b);
+      const aExp = aRawExp ? String(aRawExp).slice(0, 10) : '';
+      const bExp = bRawExp ? String(bRawExp).slice(0, 10) : '';
+
+      if (aExp && bExp && aExp !== bExp) return aExp.localeCompare(bExp);
+      if (aExp && !bExp) return -1;
+      if (!aExp && bExp) return 1;
+
+      const aQty = Number(a.quantity) || 0;
+      const bQty = Number(b.quantity) || 0;
+      if (aQty !== bQty) return aQty - bQty;
+
       return String(a.item_name || '').localeCompare(String(b.item_name || ''));
     });
-  }, [inventory, searchQuery, categoryFilter, statusFilter, getItemCategory]);
+  }, [inventory, searchQuery, categoryFilter, statusFilter, getItemCategory, getEffectiveExpiration]);
 
   const totalInvPages = Math.max(1, Math.ceil(filteredInventory.length / INV_PER_PAGE));
   const safeInvPage = Math.min(invPage, totalInvPages);
@@ -1063,7 +1099,8 @@ export default function InventoryDashboard({ user, onLogout }) {
                       const pct = Math.max(0, Math.min(100, (qty / fullStock) * 100));
                       const status = getStatus(qty, threshold);
                       const statusKey = getStatusKey(status);
-                      const expiryBadge = getExpiryBadge(item.expiration, todayStr);
+                      const effectiveExpiration = getEffectiveExpiration(item);
+                      const expiryBadge = getExpiryBadge(effectiveExpiration, todayStr);
                       const unit = item.unit || 'pcs';
 
                       return (
@@ -1088,9 +1125,9 @@ export default function InventoryDashboard({ user, onLogout }) {
                             </div>
                           </td>
                           <td data-label="Expiry Date">
-                            {item.expiration ? (
+                            {effectiveExpiration ? (
                               <div className="expiry-cell">
-                                <span className="cell-date">{formatDateShort(item.expiration)}</span>
+                                <span className="cell-date">{formatDateShort(effectiveExpiration)}</span>
                                 {expiryBadge && (
                                   <span
                                     className={`status-badge expiry-tag ${
@@ -1613,8 +1650,13 @@ export default function InventoryDashboard({ user, onLogout }) {
       {batchesTarget && (() => {
         const activeBatchesItem =
           inventory.find((i) => i.inventory_id === batchesTarget.inventory_id) || batchesTarget;
-        const itemBatches =
-          batchesByInventoryId.get(Number(activeBatchesItem.inventory_id)) || [];
+        const itemBatches = (
+          batchesByInventoryId.get(Number(activeBatchesItem.inventory_id)) || []
+        ).filter(
+          (b) =>
+            Number(b.remaining_quantity) > 0 &&
+            String(b.status || '').toLowerCase() !== 'depleted'
+        );
         return (
         <div
           className="modal-overlay"
@@ -1661,28 +1703,21 @@ export default function InventoryDashboard({ user, onLogout }) {
 
               {itemBatches.length === 0 ? (
                 <div className="empty-state">
-                  No batches recorded for this item yet.
+                  No active batches for this item.
                 </div>
               ) : (
                 <div className="batch-list">
-                  {itemBatches.map((batch, idx) => {
+                  {itemBatches.map((batch) => {
                     const batchExpiryBadge = getExpiryBadge(batch.expiration_date, todayStr);
                     const batchRem = Number(batch.remaining_quantity) || 0;
-                    const isDepleted =
-                      batchRem <= 0 || String(batch.status || '').toLowerCase() === 'depleted';
                     return (
                       <div key={batch.batch_id} className="batch-card">
                         <div className="batch-card-head">
                           <span className="batch-code">
                             {batch.batch_code || `Batch #${batch.batch_id}`}
-                            {idx === 0 ? ' (Oldest)' : ''}
                           </span>
-                          <span
-                            className={`status-badge ${
-                              isDepleted ? 'status-badge--expired' : 'status-badge--available'
-                            }`}
-                          >
-                            {isDepleted ? 'Depleted' : batch.status || 'active'}
+                          <span className="status-badge status-badge--available">
+                            {batch.status || 'active'}
                           </span>
                         </div>
 

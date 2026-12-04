@@ -78,13 +78,7 @@ function ReceiptContent({ receipt }) {
         <span>{receipt.pax} × {formatPeso(PRICE_PER_PAX)}</span>
         <span>{formatPeso(receipt.baseTotal ?? receipt.pax * PRICE_PER_PAX)}</span>
       </div>
-      {(receipt.addonItems || []).map((item) => (
-        <div key={item.key} className="pay-row">
-          <span>{item.quantity} × {item.name}</span>
-          <span>{formatPeso(item.subtotal)}</span>
-        </div>
-      ))}
-      {(!receipt.addonItems || receipt.addonItems.length === 0) && Number(receipt.addonsTotal) > 0 && (
+      {Number(receipt.addonsTotal) > 0 && (
         <div className="pay-row">
           <span>Orders &amp; Add-ons</span>
           <span>{formatPeso(receipt.addonsTotal)}</span>
@@ -313,14 +307,8 @@ export default function CashierDashboard({ user, onLogout, staffId = null }) {
                 </div>
                 <div className="pay-row">
                   <span>{selectedBill.pax} × {formatPeso(PRICE_PER_PAX)}</span>
-                  <span>{formatPeso(selectedBill.baseTotal ?? selectedBill.pax * PRICE_PER_PAX)}</span>
+                  <span>{formatPeso(selectedBill.total)}</span>
                 </div>
-                {(selectedBill.addonItems || []).map((item) => (
-                  <div key={item.key} className="pay-row">
-                    <span>{item.quantity} × {item.name}</span>
-                    <span>{formatPeso(item.subtotal)}</span>
-                  </div>
-                ))}
                 <div className="pay-row">
                   <span>Payment method</span>
                   <select

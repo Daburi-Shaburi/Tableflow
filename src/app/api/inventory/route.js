@@ -6,17 +6,38 @@ import { getManilaTodayStr } from '../../../lib/manilaDate';
 const LOW_STOCK_RATIO = 0.25;
 const HISTORY_LIMIT = 200;
 
-function formatManilaBatchCode(todayStr) {
-  // todayStr is YYYY-MM-DD -> #MMDDYYYY
+function getManilaDatePrefix(todayStr) {
+  // todayStr is YYYY-MM-DD -> MMDDYYYY
   const [yyyy, mm, dd] = String(todayStr || '').split('-');
   if (yyyy && mm && dd) {
-    return `#${mm}${dd}${yyyy}`;
+    return `${mm}${dd}${yyyy}`;
   }
   const now = new Date();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   const y = now.getFullYear();
-  return `#${m}${d}${y}`;
+  return `${m}${d}${y}`;
+}
+
+async function generateNextBatchCode(supabase, todayStr) {
+  const prefix = getManilaDatePrefix(todayStr);
+  const { data } = await supabase
+    .from('tbl_InventoryBatch')
+    .select('batch_code')
+    .like('batch_code', `${prefix}-%`);
+
+  let maxSeq = 0;
+  for (const row of data || []) {
+    const code = String(row.batch_code || '');
+    const match = code.match(new RegExp(`^${prefix}-(\\d+)$`));
+    if (match) {
+      const seq = Number(match[1]);
+      if (Number.isInteger(seq) && seq > maxSeq) {
+        maxSeq = seq;
+      }
+    }
+  }
+  return `${prefix}-${maxSeq + 1}`;
 }
 
 function computeStatus(qty, threshold) {
@@ -72,6 +93,7 @@ export async function GET() {
     const batchRes = await supabase
       .from('tbl_InventoryBatch')
       .select('*')
+      .order('expiration_date', { ascending: true, nullsFirst: false })
       .order('received_at', { ascending: true })
       .order('batch_id', { ascending: true });
 
@@ -148,7 +170,7 @@ export async function POST(request) {
 
     const supabase = createServerSupabase();
     const nowIso = new Date().toISOString();
-    const batchCode = formatManilaBatchCode(today);
+    const batchCode = await generateNextBatchCode(supabase, today);
 
     if (action === 'add_batch') {
       const inventoryId = Number(body.inventoryId);
