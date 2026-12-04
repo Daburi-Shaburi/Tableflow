@@ -1021,8 +1021,8 @@ export default function StaffAccountsView({
                   </select>
                 </div>
 
-                <div className="field field--full">
-                  <label>Generated Address</label>
+                <div className="field field--third">
+                  <label>Full Address</label>
 
                   <input
                     className="input"
