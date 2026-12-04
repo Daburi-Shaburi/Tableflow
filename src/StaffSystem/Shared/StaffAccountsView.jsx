@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
 
 const INITIAL_REG_FORM = {
   firstName: '',
@@ -93,6 +94,13 @@ export default function StaffAccountsView({
   const [currentPage, setCurrentPage] = useState(1);
 
   const [regForm, setRegForm] = useState(INITIAL_REG_FORM);
+  const [provinces, setProvinces] = useState([]);
+  const [cities, setCities] = useState([]);
+  const [barangays, setBarangays] = useState([]);
+
+  const [selectedProvince, setSelectedProvince] = useState('');
+  const [selectedCity, setSelectedCity] = useState('');
+  const [selectedBarangay, setSelectedBarangay] = useState('');
   const [regFieldErrors, setRegFieldErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [regError, setRegError] = useState('');
@@ -117,6 +125,79 @@ export default function StaffAccountsView({
     return h;
   }, [authToken]);
 
+  const loadProvinces = async () => {
+    try {
+      const response = await axios.get(
+        "https://psgc.gitlab.io/api/provinces/"
+      );
+
+      const sortedProvinces = [...response.data].sort((a, b) =>
+        a.name.localeCompare(b.name)
+      );
+
+      setProvinces(sortedProvinces);
+    } catch (error) {
+      console.error("PROVINCE ERROR:", error);
+    }
+  };
+
+  const loadCities = async (provinceCode) => {
+    try {
+      const response = await axios.get(
+        `https://psgc.gitlab.io/api/provinces/${provinceCode}/cities-municipalities/`
+      );
+
+      const sortedCities = [...response.data].sort((a, b) =>
+        a.name.localeCompare(b.name)
+      );
+
+      setCities(sortedCities);
+      setBarangays([]);
+      setSelectedCity('');
+      setSelectedBarangay('');
+    } catch (error) {
+      console.error("CITY ERROR:", error);
+    }
+  };
+
+  const loadBarangays = async (cityCode) => {
+    try {
+      const response = await axios.get(
+        `https://psgc.gitlab.io/api/cities-municipalities/${cityCode}/barangays/`
+      );
+
+      const sortedBarangays = [...response.data].sort((a, b) =>
+        a.name.localeCompare(b.name)
+      );
+
+      setBarangays(sortedBarangays);
+      setSelectedBarangay('');
+    } catch (error) {
+      console.error("BARANGAY ERROR:", error);
+    }
+  };
+
+  useEffect(() => {
+    loadProvinces();
+  }, []);
+
+  useEffect(() => {
+    if (!selectedProvince || !selectedCity || !selectedBarangay) {
+      setRegForm((prev) => ({ ...prev, address: '' }));
+      return;
+    }
+
+    const provinceName =
+      provinces.find((province) => province.code === selectedProvince)?.name || '';
+    const cityName =
+      cities.find((city) => city.code === selectedCity)?.name || '';
+
+    setRegForm((prev) => ({
+      ...prev,
+      address: `${selectedBarangay}, ${cityName}, ${provinceName}`,
+    }));
+  }, [selectedProvince, selectedCity, selectedBarangay, provinces, cities]);
+
   async function fetchAccountsList({ showSpinner = true } = {}) {
     if (showSpinner) setLoadingAccounts(true);
     setAccountsError('');
@@ -139,6 +220,7 @@ export default function StaffAccountsView({
     } finally {
       if (showSpinner) setLoadingAccounts(false);
     }
+
   }
 
   useEffect(() => {
@@ -348,6 +430,11 @@ export default function StaffAccountsView({
       }
 
       setRegForm(INITIAL_REG_FORM);
+      setSelectedProvince('');
+      setSelectedCity('');
+      setSelectedBarangay('');
+      setCities([]);
+      setBarangays([]);
       setRegFieldErrors({});
       setShowPassword(false);
       setRegSuccess(data.message || 'Staff account created successfully.');
@@ -861,25 +948,88 @@ export default function StaffAccountsView({
                   <p className="field-error" />
                 </div>
 
-                <div className="field field--half" data-field="address">
-                  <label htmlFor="reg-address">Address</label>
-                  <div className="input-wrap">
-                    <svg className="icon input-icon">
-                      <use href="#icon-pin" />
-                    </svg>
-                    <input
-                      className="input has-icon"
-                      type="text"
-                      id="reg-address"
-                      maxLength={120}
-                      placeholder="e.g. 1234 Taft Ave, Malate, Manila"
-                      value={regForm.address}
-                      onChange={(e) =>
-                        handleRegFieldChange('address', e.target.value)
-                      }
-                    />
-                  </div>
-                  <p className="field-error" />
+                <div className="field field--third">
+                  <label>Province</label>
+
+                  <select
+                    className="select"
+                    value={selectedProvince}
+                    onChange={(e) => {
+                      setSelectedProvince(e.target.value);
+                      loadCities(e.target.value);
+                    }}
+                  >
+                    <option value="">Select Province</option>
+
+                    {provinces.map((province) => (
+                      <option
+                        key={province.code}
+                        value={province.code}
+                      >
+                        {province.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field field--third">
+                  <label>City / Municipality</label>
+
+                  <select
+                    className="select"
+                    value={selectedCity}
+                    onChange={(e) => {
+                      setSelectedCity(e.target.value);
+                      loadBarangays(e.target.value);
+                    }}
+                    disabled={!selectedProvince}
+                  >
+                    <option value="">Select City</option>
+
+                    {cities.map((city) => (
+                      <option
+                        key={city.code}
+                        value={city.code}
+                      >
+                        {city.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field field--third">
+                  <label>Barangay</label>
+
+                  <select
+                    className="select"
+                    value={selectedBarangay}
+                    onChange={(e) =>
+                      setSelectedBarangay(e.target.value)
+                    }
+                    disabled={!selectedCity}
+                  >
+                    <option value="">Select Barangay</option>
+
+                    {barangays.map((barangay) => (
+                      <option
+                        key={barangay.code}
+                        value={barangay.name}
+                      >
+                        {barangay.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field field--full">
+                  <label>Generated Address</label>
+
+                  <input
+                    className="input"
+                    type="text"
+                    value={regForm.address}
+                    readOnly
+                  />
                 </div>
               </div>
             </section>
