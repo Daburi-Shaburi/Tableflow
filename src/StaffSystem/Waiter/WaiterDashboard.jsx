@@ -302,16 +302,18 @@ export default function WaiterDashboard({ user, onLogout }) {
                       className="button button--primary"
                       onClick={async () => {
                         const completedByUserId = user?.id ?? user?.user_id ?? null;
-                        const { error } = await supabase
-                          .from('tbl_Order')
-                          .update({
-                            status: 'Completed',
-                            staff_id: completedByUserId,
-                          })
-                          .eq('order_id', order.order_id);
+                        const res = await fetch(
+                          `/api/waiter/orders/${order.order_id}/complete`,
+                          {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ staffId: completedByUserId }),
+                          }
+                        );
 
-                        if (error) {
-                          alert(error.message);
+                        if (!res.ok) {
+                          const data = await res.json().catch(() => ({}));
+                          alert(data.message || 'Failed to mark order as completed.');
                           return;
                         }
 
@@ -321,7 +323,7 @@ export default function WaiterDashboard({ user, onLogout }) {
                         loadWaiterData();
                       }}
                     >
-                      Mark Done
+                      Complete Order
                     </button>
                   </div>
                 ))

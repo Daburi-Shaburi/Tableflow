@@ -191,6 +191,8 @@ export default class TablesideOrderService {
 
     table.pingBillingOut();
     const saved = await this.#tableRepo.save(table, { paymentMethod });
+    await this.#orderRepo.cancelPendingOrdersForSession(table.getId(), activeSessionId);
+    await this.#tableRepo.cancelPendingAssistanceRequests(table.getId());
 
     return {
       success: true,

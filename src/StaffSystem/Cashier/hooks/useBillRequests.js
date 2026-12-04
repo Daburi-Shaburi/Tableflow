@@ -10,7 +10,7 @@ export const PAYMENT_METHODS = ['Cash', 'GCash'];
 
 // false = bill every add-on the customer ordered (even if the waiter has not marked it done yet).
 // true  = bill only add-ons the waiter already marked Completed.
-const BILL_ONLY_COMPLETED_ORDERS = false;
+const BILL_ONLY_COMPLETED_ORDERS = true;
 
 export function formatPeso(amount) {
   return `₱${Number(amount || 0).toLocaleString('en-PH', {
@@ -246,6 +246,29 @@ export default function useBillRequests() {
       alert(`Could not complete payment: ${rpcError.message}`);
       await refresh();
       return null;
+    }
+
+    if (data !== null && data !== undefined) {
+      try {
+        const res = await fetch('/api/cashier/orders/assign-transaction', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            transactionId: data,
+            tables: (bill.tables || []).map((t) => ({
+              table_id: t.table_id,
+              current_session_id: t.current_session_id ?? null,
+              start_time: t.start_time ?? null,
+            })),
+          }),
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          console.error('Assign transaction_id to orders failed:', errBody.message || res.status);
+        }
+      } catch (err) {
+        console.error('Assign transaction_id to orders error:', err);
+      }
     }
 
     await refresh();

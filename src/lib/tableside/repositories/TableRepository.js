@@ -478,4 +478,27 @@ export default class TableRepository {
 
     return token;
   }
+
+  /**
+   * Cancels all Pending assistance requests for the given table.
+   *
+   * @param {number} tableId
+   * @returns {Promise<number[]>} Cancelled request IDs
+   */
+  async cancelPendingAssistanceRequests(tableId) {
+    if (!tableId) return [];
+
+    const { data, error } = await this.#supabase
+      .from('tbl_AssistanceRequest')
+      .update({ status: 'Cancelled' })
+      .eq('table_id', Number(tableId))
+      .eq('status', 'Pending')
+      .select('request_id');
+
+    if (error) {
+      throw new Error(error.message || 'Failed to cancel pending assistance requests.');
+    }
+
+    return (data || []).map((row) => row.request_id).filter(Boolean);
+  }
 }

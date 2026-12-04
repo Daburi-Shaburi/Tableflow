@@ -198,13 +198,8 @@ export default class OrderRepository {
       throw new Error(itemsError.message || 'Failed to record order items in database.');
     }
 
-    // 3. Deduct inventory. The order is already saved, so a stock problem must never
-    //    make createOrder fail; errors are logged instead.
-    try {
-      await this.#deductInventory(verifiedItems);
-    } catch (err) {
-      console.error('OrderRepository: inventory deduction failed:', err);
-    }
+    // 3. Inventory is deducted when the Waiter marks the order as Completed
+    //    (see completeOrderAndDeductInventory).
 
     // 4. Assemble and return Order domain entity
     const orderItems = (insertedItems || []).map((row, idx) => {
@@ -231,10 +226,156 @@ export default class OrderRepository {
   }
 
   /**
+   * Cancels all Pending orders for the given table and active session.
+   *
+   * @param {number} tableId
+   * @param {string} sessionId
+   * @returns {Promise<number[]>} Cancelled order IDs
+   */
+  async cancelPendingOrdersForSession(tableId, sessionId) {
+    if (!tableId || !sessionId) return [];
+
+    const sessionOrders = await this.getOrdersBySession(tableId, sessionId);
+    const pendingOrderIds = sessionOrders
+      .filter((order) => String(order.getStatus() || '').trim().toLowerCase() === 'pending')
+      .map((order) => order.getId())
+      .filter(Boolean);
+
+    if (pendingOrderIds.length === 0) return [];
+
+    const { error } = await this.#supabase
+      .from('tbl_Order')
+      .update({ status: 'Cancelled' })
+      .in('order_id', pendingOrderIds)
+      .eq('status', 'Pending');
+
+    if (error) {
+      throw new Error(error.message || 'Failed to cancel pending orders on bill out.');
+    }
+
+    return pendingOrderIds;
+  }
+
+  /**
+   * Assigns transaction_id to all orders made by the given tables during their active session.
+   *
+   * @param {Array<{ table_id: number, current_session_id?: string|null, start_time?: string|null }>} tables
+   * @param {number} transactionId
+   * @returns {Promise<number[]>} Updated order IDs
+   */
+  async assignTransactionToSessionOrders(tables, transactionId) {
+    const numTxId = Number(transactionId);
+    if (!Number.isInteger(numTxId) || numTxId <= 0) {
+      throw new Error('Invalid transaction ID.');
+    }
+    if (!Array.isArray(tables) || tables.length === 0) return [];
+
+    const tableIds = [...new Set(tables.map((t) => Number(t.table_id)).filter(Boolean))];
+    if (tableIds.length === 0) return [];
+
+    const { data: orderRows, error: fetchErr } = await this.#supabase
+      .from('tbl_Order')
+      .select('order_id, table_id, session_id, created_on, transaction_id')
+      .in('table_id', tableIds)
+      .is('transaction_id', null);
+
+    if (fetchErr) {
+      throw new Error(fetchErr.message || 'Failed to load session orders.');
+    }
+
+    const tableMap = new Map(tables.map((t) => [Number(t.table_id), t]));
+    const matchingOrderIds = [];
+
+    for (const ord of orderRows || []) {
+      const t = tableMap.get(Number(ord.table_id));
+      if (!t) continue;
+
+      if (t.current_session_id && ord.session_id) {
+        if (String(ord.session_id) !== String(t.current_session_id)) continue;
+      } else {
+        const tableStartMs = t.start_time ? new Date(t.start_time).getTime() : 0;
+        const ordMs = ord.created_on ? new Date(ord.created_on).getTime() : 0;
+        if (tableStartMs && ordMs && ordMs < tableStartMs - 5000) continue;
+      }
+
+      matchingOrderIds.push(ord.order_id);
+    }
+
+    if (matchingOrderIds.length === 0) return [];
+
+    const { error: updateErr } = await this.#supabase
+      .from('tbl_Order')
+      .update({ transaction_id: numTxId })
+      .in('order_id', matchingOrderIds)
+      .is('transaction_id', null);
+
+    if (updateErr) {
+      throw new Error(updateErr.message || 'Failed to assign transaction_id to orders.');
+    }
+
+    return matchingOrderIds;
+  }
+
+  /**
+   * Marks a Pending order as Completed and deducts inventory + FEFO batches once.
+   */
+  async completeOrderAndDeductInventory(orderId, completedByUserId = null) {
+    const numOrderId = Number(orderId);
+    if (!Number.isInteger(numOrderId) || numOrderId <= 0) {
+      throw new Error('Invalid order ID.');
+    }
+
+    const { data: updatedRows, error: updateErr } = await this.#supabase
+      .from('tbl_Order')
+      .update({
+        status: 'Completed',
+        staff_id: completedByUserId,
+      })
+      .eq('order_id', numOrderId)
+      .eq('status', 'Pending')
+      .select('order_id, status, staff_id');
+
+    if (updateErr) {
+      throw new Error(updateErr.message || 'Failed to mark order as completed.');
+    }
+
+    if (!updatedRows || updatedRows.length === 0) {
+      const { data: existingOrder } = await this.#supabase
+        .from('tbl_Order')
+        .select('order_id, status')
+        .eq('order_id', numOrderId)
+        .maybeSingle();
+
+      if (!existingOrder) {
+        throw new Error('Order not found.');
+      }
+      // Already completed: do not deduct inventory twice
+      return { order: existingOrder, alreadyCompleted: true };
+    }
+
+    const { data: orderItems, error: itemsErr } = await this.#supabase
+      .from('tbl_OrderItem')
+      .select('menu_item_id, quantity')
+      .eq('order_id', numOrderId);
+
+    if (itemsErr) {
+      console.error('OrderRepository: failed to load items for deduction:', itemsErr.message);
+    } else if (Array.isArray(orderItems) && orderItems.length > 0) {
+      try {
+        await this.#deductInventory(orderItems, completedByUserId);
+      } catch (err) {
+        console.error('OrderRepository: inventory deduction on completion failed:', err);
+      }
+    }
+
+    return { order: updatedRows[0], alreadyCompleted: false };
+  }
+
+  /**
    * Deducts stock for the ordered menu items. Quantities are merged per menu item
    * and per inventory record first, so duplicates are handled in one update.
    */
-  async #deductInventory(items) {
+  async #deductInventory(items, staffId = null) {
     const perMenuItem = new Map();
     for (const item of items) {
       const id = Number(item.menu_item_id);
@@ -260,7 +401,7 @@ export default class OrderRepository {
     }
 
     for (const [inventoryId, needed] of perInventory) {
-      await this.#deductOne(inventoryId, needed);
+      await this.#deductOne(inventoryId, needed, 0, staffId);
     }
   }
 
@@ -268,9 +409,9 @@ export default class OrderRepository {
    * Compare-and-swap deduction: the update only applies if the quantity is still the
    * value we read, otherwise it re-reads and retries, so concurrent orders can't
    * overwrite each other. Stock is clamped at 0 and the history logs what was
-   * actually deducted.
+   * actually deducted. Also deducts tbl_InventoryBatch in FEFO order.
    */
-  async #deductOne(inventoryId, needed, attempt = 0) {
+  async #deductOne(inventoryId, needed, attempt = 0, staffId = null) {
     const { data: inv, error } = await this.#supabase
       .from('tbl_Inventory')
       .select('*')
@@ -306,14 +447,63 @@ export default class OrderRepository {
 
     if (!updated || updated.length === 0) {
       if (attempt < MAX_DEDUCT_RETRIES) {
-        return this.#deductOne(inventoryId, needed, attempt + 1);
+        return this.#deductOne(inventoryId, needed, attempt + 1, staffId);
       }
       console.error('Inventory deduction: gave up after repeated conflicts for', inventoryId);
       return;
     }
 
+    // Deduct from tbl_InventoryBatch using FEFO (earliest expiration_date first)
+    const { data: rawBatchRows } = await this.#supabase
+      .from('tbl_InventoryBatch')
+      .select('*')
+      .eq('inventory_id', inventoryId);
+
+    if (Array.isArray(rawBatchRows) && rawBatchRows.length > 0) {
+      const sortedBatches = [...rawBatchRows].sort((a, b) => {
+        const aExp = a.expiration_date ? String(a.expiration_date).slice(0, 10) : '';
+        const bExp = b.expiration_date ? String(b.expiration_date).slice(0, 10) : '';
+        if (aExp && bExp && aExp !== bExp) return aExp.localeCompare(bExp);
+        if (aExp && !bExp) return -1;
+        if (!aExp && bExp) return 1;
+        const aRec = a.received_at ? new Date(a.received_at).getTime() : 0;
+        const bRec = b.received_at ? new Date(b.received_at).getTime() : 0;
+        if (aRec !== bRec) return aRec - bRec;
+        return (Number(a.batch_id) || 0) - (Number(b.batch_id) || 0);
+      });
+
+      let remainingToDeduct = deducted;
+      for (const b of sortedBatches) {
+        if (remainingToDeduct <= 0) break;
+        const batchRem = Number(b.remaining_quantity) || 0;
+        if (batchRem <= 0) continue;
+        const take = Math.min(batchRem, remainingToDeduct);
+        const nextBatchQty = round(batchRem - take);
+        remainingToDeduct = round(remainingToDeduct - take);
+        b.remaining_quantity = nextBatchQty;
+        await this.#supabase
+          .from('tbl_InventoryBatch')
+          .update({
+            remaining_quantity: nextBatchQty,
+            status: nextBatchQty <= 0 ? 'depleted' : 'active',
+          })
+          .eq('batch_id', b.batch_id);
+      }
+
+      const activeExpiries = sortedBatches
+        .filter((b) => Number(b.remaining_quantity) > 0 && b.expiration_date)
+        .map((b) => String(b.expiration_date).slice(0, 10))
+        .sort((a, b) => a.localeCompare(b));
+      const earliestExpiry = activeExpiries.length > 0 ? activeExpiries[0] : null;
+      await this.#supabase
+        .from('tbl_Inventory')
+        .update({ expiration: earliestExpiry })
+        .eq('inventory_id', inventoryId);
+    }
+
     const { error: txError } = await this.#supabase.from('tbl_InventoryTransaction').insert({
       inventory_id: inventoryId,
+      staff_id: staffId,
       adjustment_type: DEDUCT_REASON,
       quantity_change: -deducted,
     });
