@@ -101,6 +101,9 @@ function ReceiptContent({ receipt, paper = 80 }) {
 
       <div className="th-hr" />
       <div className="th-row"><span>{tableLabel(receipt)}</span><span>{receipt.queueNumber || '-'}</span></div>
+      {receipt.customerName ? (
+        <div className="th-row"><span>Name</span><span>{receipt.customerName}</span></div>
+      ) : null}
       <div className="th-row"><span>Guests</span><span>{receipt.pax}</span></div>
 
       <div className="th-hr" />
@@ -335,6 +338,9 @@ function closeAll() {
                 onClick={() => openBill(bill)}
               >
                 <span className="bill-req__table">{tableLabel(bill)}</span>
+                {bill.customerName && (
+                  <span className="bill-req__meta">{bill.customerName}</span>
+                )}
                 <span className="bill-req__meta">
                   {bill.queueNumber ? `${bill.queueNumber} · ` : ''}
                   {paxLabel(bill.pax)}
@@ -358,7 +364,7 @@ function closeAll() {
               <h3 id="payTitle">{selectedBill ? tableLabel(selectedBill) : 'Table'}</h3>
               <p id="paySub">
                 {selectedBill
-                  ? `${selectedBill.queueNumber ? `${selectedBill.queueNumber} · ` : ''}${paxLabel(selectedBill.pax)}`
+                  ? `${selectedBill.customerName ? `${selectedBill.customerName} · ` : ''}${selectedBill.queueNumber ? `${selectedBill.queueNumber} · ` : ''}${paxLabel(selectedBill.pax)}`
                   : ''}
               </p>
             </div>

@@ -42,6 +42,7 @@ export default function DashboardView({ hidden, onNavigate, queue = [], tables =
               {nextUp.map((q) => (
                 <li key={q.queue_id} className="next-list__item">
                   <strong>{q.queue_number}</strong>
+                  {q.customer_name && <span>{q.customer_name}</span>}
                   <span>{q.pax} pax</span>
                   <span>{formatManilaTime(q.created_at)}</span>
                 </li>

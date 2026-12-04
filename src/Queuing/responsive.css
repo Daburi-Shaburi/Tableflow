@@ -151,3 +151,51 @@
     font-size: 2.2rem;
   }
 }
+
+
+/* ---------- NAME SCREEN KEYBOARD ---------- */
+@media (max-width: 900px) {
+  .kb-key {
+    flex-basis: 54px;
+    height: 54px;
+  }
+}
+
+@media (max-width: 600px) {
+  .name-display {
+    font-size: 1.7rem;
+    min-height: 52px;
+  }
+
+  .kb {
+    gap: 6px;
+  }
+
+  .kb-row {
+    gap: 5px;
+  }
+
+  .kb-key {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 44px;
+    height: 46px;
+    font-size: 1.2rem;
+    padding: 0;
+  }
+
+  .kb-key--wide {
+    flex: 1.6 1 0;
+    max-width: 72px;
+  }
+
+  .kb-key--space {
+    flex: 3 1 0;
+    max-width: none;
+  }
+
+  .confirm-name {
+    font-size: 1.5rem;
+  }
+
+}

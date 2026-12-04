@@ -14,17 +14,12 @@ export default function useWaitingQueue() {
   const [error, setError] = useState(null);
 
   const refresh = useCallback(async () => {
-  console.log('[queue] Supabase URL:', process.env.NEXT_PUBLIC_SUPABASE_URL);
-
   const { data, error } = await supabase
     .from('tbl_queue')
-    .select('queue_id, queue_number, status, pax, created_at, assigned_table_id')
+    .select('queue_id, queue_number, customer_name, status, pax, created_at, assigned_table_id')
     .eq('status', 'waiting')
     .gte('created_at', startOfToday())
     .order('created_at', { ascending: true });
-
-  console.log('[queue] rows:', data, 'error:', error);
-
 
     if (error) {
       console.error('Queue load error:', error);

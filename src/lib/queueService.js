@@ -117,6 +117,7 @@ export function calculateEstimatedWaitTime(waitingAhead = 0) {
  * @param {Object} [options]
  * @param {number|string} options.pax - Number of diners
  * @param {string} [options.prefix] - Custom prefix if specified
+ * @param {string} [options.customerName] - Name or nickname typed by the customer
  * @returns {Promise<{ queue_id: number|string, queue_number: string, pax: number, waitTime: string }>}
  */
 export const MAX_QUEUE_PAX = 20;
@@ -130,11 +131,15 @@ export async function createQueueTicket(options = {}) {
     throw new Error(`Maximum of ${MAX_QUEUE_PAX} diners per queue.`);
   }
 
+  // Customer name/nickname typed on the kiosk (optional here, trimmed and capped at 30 chars)
+  const customerName =
+    String(options.customerName ?? '').trim().replace(/\s+/g, ' ').slice(0, 30) || null;
+
   // Route through /api/queue so all kiosks share Manila midnight reset, waiting-only ETA, and conflict retries
   const res = await fetch('/api/queue', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pax: numPax }),
+    body: JSON.stringify({ pax: numPax, customerName }),
   });
 
   const payload = await res.json().catch(() => ({}));

@@ -1,4 +1,10 @@
-export default function ConfirmStep({ paxCount, onCancel, onConfirm, isLoading = false }) {
+export default function ConfirmStep({
+  paxCount,
+  customerName = '',
+  onCancel,
+  onConfirm,
+  isLoading = false,
+}) {
   const labelText = Number(paxCount) === 1 ? 'person' : 'people';
 
   return (
@@ -23,6 +29,7 @@ export default function ConfirmStep({ paxCount, onCancel, onConfirm, isLoading =
           <div className="card-body">
             <div className="confirm-number">{paxCount || 0}</div>
             <div className="confirm-label">{labelText}</div>
+            {customerName ? <div className="confirm-name">Name: {customerName}</div> : null}
           </div>
         </section>
 

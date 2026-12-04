@@ -3,6 +3,7 @@ import './style.css';
 import './responsive.css';
 import ConfirmStep from './ConfirmStep';
 import QueueNumberStep from './QueueNumberStep';
+import NameStep from './NameStep';
 import { createQueueTicket } from '../lib/queueService';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', null, '0', 'backspace'];
@@ -10,11 +11,12 @@ const MAX_PAX = 20;
 
 export default function Queue() {
   const [digits, setDigits] = useState('');
-  const [step, setStep] = useState('entry'); // 'entry' | 'confirm' | 'number'
+  const [step, setStep] = useState('entry'); // 'entry' | 'name' | 'confirm' | 'number'
+  const [customerName, setCustomerName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
   const [ticketData, setTicketData] = useState({
-    queueNumber: 'A-000',
+    queueNumber: '000',
     waitTime: '-- min',
   });
 
@@ -54,7 +56,7 @@ export default function Queue() {
       showToast(`Maximum of ${MAX_PAX} diners per queue.`);
       return;
     }
-    setStep('confirm');
+    setStep('name');
   }
 
   async function handleConfirmPax() {
@@ -67,7 +69,7 @@ export default function Queue() {
       // 1. Checks Supabase connection to tbl_queue
       // 2. Generates 24-hour reset queue number
       // 3. Inputs queue_id and queue_number into tbl_queue
-      const ticket = await createQueueTicket({ pax: digits });
+      const ticket = await createQueueTicket({ pax: digits, customerName });
 
       setTicketData({
         queueNumber: ticket.queue_number,
@@ -83,11 +85,25 @@ export default function Queue() {
     }
   }
 
+  if (step === 'name') {
+    return (
+      <NameStep
+        initialName={customerName}
+        onBack={() => setStep('entry')}
+        onNext={(clean) => {
+          setCustomerName(clean);
+          setStep('confirm');
+        }}
+      />
+    );
+  }
+
   if (step === 'confirm') {
     return (
       <>
         <ConfirmStep
           paxCount={digits}
+          customerName={customerName}
           isLoading={isSubmitting}
           onCancel={() => {
             if (!isSubmitting) setStep('entry');
@@ -106,6 +122,7 @@ export default function Queue() {
         waitTime={ticketData.waitTime}
         onFinished={() => {
           setDigits('');
+          setCustomerName('');
           setTicketData({ queueNumber: 'A-000', waitTime: '-- min' });
           setStep('entry');
         }}

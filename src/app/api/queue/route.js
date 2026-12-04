@@ -167,6 +167,10 @@ export async function POST(request) {
     if (numPax <= 2) prefix = 'A';
     else if (numPax <= 4) prefix = 'B';
 
+    // Optional name/nickname typed on the kiosk (trimmed, single spaces, max 30 chars)
+    const customerName =
+      String(body.customerName ?? '').replace(/\s+/g, ' ').trim().slice(0, 30) || null;
+
     const startOfDayIso = getManilaStartOfDayIso();
 
     for (let attempt = 0; attempt < MAX_INSERT_RETRIES; attempt++) {
@@ -212,6 +216,7 @@ export async function POST(request) {
         queue_number: formattedQueueNumber,
         status: 'waiting',
         pax: numPax,
+        customer_name: customerName,
       };
 
       let insertResult = await supabase

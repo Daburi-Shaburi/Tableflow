@@ -3,6 +3,7 @@ import Panel from '../components/Panel';
 import Legend from '../components/Legend';
 import TableCard from '../components/TableCard';
 import { summarizeTables } from '../hooks/useTables';
+import '../../../style/frontdesk-queue-name.css';
 
 export default function QueuesView({
   hidden,
@@ -41,6 +42,11 @@ export default function QueuesView({
                 onClick={() => onSelectQueue && onSelectQueue(q)}
               >
                 <span className="queue-btn__number">{q.queue_number}</span>
+                {q.customer_name && (
+                  <span className="queue-btn__name" title={q.customer_name}>
+                    {q.customer_name}
+                  </span>
+                )}
                 <span className="queue-btn__pax">{q.pax} pax</span>
               </button>
             ))}

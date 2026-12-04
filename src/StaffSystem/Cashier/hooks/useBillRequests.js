@@ -48,7 +48,7 @@ async function fetchBillsList() {
   if (queueIds.length > 0) {
     const { data: qs, error: qErr } = await supabase
       .from('tbl_queue')
-      .select('queue_id, queue_number, pax')
+      .select('queue_id, queue_number, pax, customer_name')
       .in('queue_id', queueIds);
 
     if (qErr) {
@@ -144,6 +144,7 @@ async function fetchBillsList() {
     return {
       ...g,
       queueNumber: q?.queue_number ?? null,
+      customerName: q?.customer_name ?? null,
       paymentMethod: (() => {
         const raw = g.tables.map((t) => t.payment_method).find(Boolean);
         if (!raw) return null;

@@ -532,3 +532,111 @@ img {
    .logo-area {
      visibility: hidden;
    }
+
+
+/* =====================================================
+   11. NAME / NICKNAME SCREEN (on-screen keyboard)
+   ===================================================== */
+.name-wrapper {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.name-display {
+  width: 100%;
+  min-height: 60px;
+  background-color: var(--color-white);
+  border-radius: 6px;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3);
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 2.2rem;
+  color: var(--color-text-dark);
+  overflow-wrap: anywhere;
+}
+
+.name-display--empty {
+  color: var(--color-text-muted);
+}
+
+.name-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-small);
+  min-height: 30px;
+  padding: 4px 4px 8px;
+  font-size: 1.15rem;
+}
+
+.name-error {
+  color: #b3261e;
+}
+
+.name-count {
+  margin-left: auto;
+  color: var(--color-text-muted);
+}
+
+.kb {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kb-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.kb-key {
+  flex: 0 0 62px;
+  height: 60px;
+  font-family: var(--font-main);
+  font-size: 1.6rem;
+  font-weight: 500;
+  color: var(--color-text-dark);
+  background-color: var(--color-white);
+  border: none;
+  border-radius: 6px;
+  box-shadow: var(--shadow-soft);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s, transform 0.1s;
+}
+
+.kb-key:hover {
+  background-color: #f6e9dc;
+}
+
+.kb-key:active {
+  transform: scale(0.96);
+}
+
+.kb-key--wide {
+  flex-basis: 100px;
+}
+
+.kb-key--space {
+  flex: 1 1 auto;
+  max-width: 320px;
+}
+
+.kb-key--active {
+  background-color: var(--color-button);
+  color: var(--color-white);
+}
+
+/* Name shown on the confirm and queue number screens */
+.confirm-name {
+  font-size: 2rem;
+  font-weight: 600;
+  color: var(--color-primary);
+  overflow-wrap: anywhere;
+}
