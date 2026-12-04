@@ -14,6 +14,11 @@ export default function TableCard({
   const content = (
     <>
       <span className="table-card__name">Table {table.table_number}</span>
+      {table.state !== 'available' && table.customer_name && (
+        <span className="table-card__customer" title={table.customer_name}>
+          {table.customer_name}
+        </span>
+      )}
       <span className="table-card__meta">{table.capacity} seats</span>
       {showTimer && table.remainingMs !== null && (
         <span className="table-card__timer">{formatRemaining(table.remainingMs)}</span>

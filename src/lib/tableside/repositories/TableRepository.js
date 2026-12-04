@@ -18,14 +18,53 @@ export default class TableRepository {
   }
 
   /**
+   * Batch-loads customer_name and queue_number for a list of queue_ids from tbl_queue.
+   *
+   * @param {Array<number|string|null|undefined>} queueIds
+   * @returns {Promise<Map<number, { customer_name: string|null, queue_number: string|null }>>}
+   */
+  async #fetchQueueMetaMap(queueIds = []) {
+    const cleanIds = [
+      ...new Set(
+        queueIds
+          .map((id) => parseInt(id, 10))
+          .filter((id) => id && !Number.isNaN(id))
+      ),
+    ];
+    const map = new Map();
+    if (cleanIds.length === 0) return map;
+
+    try {
+      const { data, error } = await this.#supabase
+        .from('tbl_queue')
+        .select('queue_id, customer_name, queue_number')
+        .in('queue_id', cleanIds);
+
+      if (!error && Array.isArray(data)) {
+        for (const q of data) {
+          map.set(Number(q.queue_id), {
+            customer_name: q.customer_name ? String(q.customer_name).trim() : null,
+            queue_number: q.queue_number ? String(q.queue_number).trim() : null,
+          });
+        }
+      }
+    } catch {
+      // Non-fatal: tables still hydrate cleanly without queue metadata
+    }
+
+    return map;
+  }
+
+  /**
    * Hydrates a Table domain model from a raw tbl_Table database row,
-   * resolving its stable token, dining timer metadata, active session ID, and billing-out ping.
+   * resolving its token, dining timer metadata, active session ID, customer name, and billing-out ping.
    *
    * @param {Object} row
    * @param {Object} [cachedState]
+   * @param {Map<number, { customer_name: string|null, queue_number: string|null }>} [queueMetaMap]
    * @returns {Table}
    */
-  #hydrateRow(row, cachedState = null) {
+  #hydrateRow(row, cachedState = null, queueMetaMap = null) {
     const numId = Number(row.table_id);
     const state = cachedState || LocalStateStore.getAll();
     const key = String(numId);
@@ -89,6 +128,9 @@ export default class TableRepository {
       }
     }
 
+    const queueMeta =
+      row.queue_id && queueMetaMap ? queueMetaMap.get(Number(row.queue_id)) : null;
+
     return new Table({
       id: numId,
       tableNumber: row.table_number,
@@ -99,6 +141,8 @@ export default class TableRepository {
       startTime: row.start_time || null,
       diningTimeLimit: row.dining_time_limit ?? 120,
       queueId: row.queue_id ?? null,
+      customerName: queueMeta?.customer_name || null,
+      queueNumber: queueMeta?.queue_number || null,
       billingOutPing,
       billingOutAt,
     });
@@ -132,7 +176,10 @@ export default class TableRepository {
       }
 
       if (!error && data) {
-        return this.#hydrateRow(data);
+        const queueMetaMap = data.queue_id
+          ? await this.#fetchQueueMetaMap([data.queue_id])
+          : null;
+        return this.#hydrateRow(data, null, queueMetaMap);
       }
     } catch {
       // Fallback below when 'token' column is not yet present in tbl_Table
@@ -169,7 +216,10 @@ export default class TableRepository {
     }
 
     if (error || !data) return null;
-    return this.#hydrateRow(data);
+    const queueMetaMap = data.queue_id
+      ? await this.#fetchQueueMetaMap([data.queue_id])
+      : null;
+    return this.#hydrateRow(data, null, queueMetaMap);
   }
 
   /**
@@ -196,8 +246,10 @@ export default class TableRepository {
       throw new Error(`Failed to load tables: ${error.message}`);
     }
 
+    const rows = data || [];
     const state = LocalStateStore.getAll();
-    return (data || []).map((row) => this.#hydrateRow(row, state));
+    const queueMetaMap = await this.#fetchQueueMetaMap(rows.map((r) => r.queue_id));
+    return rows.map((row) => this.#hydrateRow(row, state, queueMetaMap));
   }
 
   /**
@@ -353,7 +405,10 @@ export default class TableRepository {
       LocalStateStore.clearSession(numId);
     }
 
-    return this.#hydrateRow(savedRow);
+    const queueMetaMap = savedRow.queue_id
+      ? await this.#fetchQueueMetaMap([savedRow.queue_id])
+      : null;
+    return this.#hydrateRow(savedRow, null, queueMetaMap);
   }
 
   /**
@@ -380,6 +435,9 @@ export default class TableRepository {
         .eq('order_type', 'Initial')
         .eq('status', 'Pending');
     }
+
+    // Clear the outside display's "Now Calling" state if this party was being called
+    LocalStateStore.clearCalledQueue(queueId);
   }
 
   /**
@@ -456,7 +514,7 @@ export default class TableRepository {
   }
 
   /**
-   * Ensures a table has a stable token persisted and returns it.
+   * Ensures a table has a token persisted and returns it.
    * @param {Table} table
    * @returns {Promise<string>}
    */
@@ -477,6 +535,42 @@ export default class TableRepository {
       .eq('table_id', table.getId());
 
     return token;
+  }
+
+  /**
+   * Rotates a table's unique QR token in the database and local cache without
+   * altering dining status, active timer, or session orders.
+   *
+   * @param {Table} table
+   * @param {string} newToken
+   * @returns {Promise<Table>}
+   */
+  async updateToken(table, newToken) {
+    const numId = table.getId();
+    const cleanToken = String(newToken || '').trim();
+    if (!TableToken.validate(cleanToken)) {
+      throw new Error('Invalid table token format.');
+    }
+
+    table.setToken(cleanToken);
+    LocalStateStore.setToken(numId, cleanToken);
+
+    const { data, error } = await this.#supabase
+      .from('tbl_Table')
+      .update({ token: cleanToken })
+      .eq('table_id', numId)
+      .select()
+      .single();
+
+    if (error && !String(error.message || '').includes('token')) {
+      throw new Error(`Failed to update table QR token: ${error.message}`);
+    }
+
+    if (data) {
+      return this.#hydrateRow({ ...data, token: cleanToken });
+    }
+
+    return table;
   }
 
   /**

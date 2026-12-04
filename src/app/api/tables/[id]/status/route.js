@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
 import { createTableManagementContext, TableAccessError } from '../../../../../lib/tableside';
+import { generateQrDataUrl, getRequestBaseUrl } from '../../../../../lib/tableside/qrGenerator';
 
 /**
  * PATCH /api/tables/[id]/status - Thin controller for opening or closing a table (Front Desk only).
- * - Open  : AVAILABLE -> OCCUPIED (creates a new session ID)
- * - Close : OCCUPIED -> AVAILABLE (ends the current session)
+ * - Open  : AVAILABLE -> OCCUPIED (creates a new session ID + unique session QR token)
+ * - Close : OCCUPIED -> AVAILABLE (ends the current session + invalidates old QR token)
  */
 export async function PATCH(request, { params }) {
   try {
@@ -17,12 +18,19 @@ export async function PATCH(request, { params }) {
     const actor = await roleGuard.authenticateRequest(request);
 
     if (rawAction === 'open' || rawStatus === 'OCCUPIED') {
-      const { table, sessionId } = await tableService.openTable(actor, id, {
+      const { table, sessionId, token } = await tableService.openTable(actor, id, {
         queueId: body.queueId ?? null,
       });
+      const baseUrl = getRequestBaseUrl(request);
+      const url = `${baseUrl}/t/${token}`;
+      const qrDataUrl = await generateQrDataUrl(url);
+
       return NextResponse.json({
         table: table.toJSON(),
         sessionId,
+        token,
+        url,
+        qr_data_url: qrDataUrl,
         message: `Table ${table.getTableNumber()} is now OCCUPIED.`,
       });
     }

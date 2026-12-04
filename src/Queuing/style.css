@@ -82,10 +82,11 @@ body {
 /* One full-height screen, content centered */
 .kiosk-screen {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
-     padding: 80px var(--space-medium) var(--space-large);
+  padding: clamp(28px, 5vh, 64px) clamp(14px, 4vw, 28px) 140px;
 }
 
 img {
@@ -201,8 +202,311 @@ img {
 
 
 /* =====================================================
-   5. KEYPAD SCREEN (main.html)
+   5. CUSTOM PAX DROPDOWN & KEYPAD SCREEN (main.html)
    ===================================================== */
+.card.pax-entry-card {
+  width: 100%;
+  max-width: 660px;
+  overflow: visible;
+  box-shadow: 0 14px 36px rgba(90, 29, 22, 0.16);
+  border: 1.5px solid #e7d2bf;
+}
+
+.pax-entry-card .card-header {
+  min-height: 74px;
+  font-size: clamp(1.5rem, 3vw, 2.15rem);
+  font-weight: 600;
+  border-radius: 14px 14px 0 0;
+}
+
+.pax-header-icon {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+
+.pax-entry-body {
+  padding: 36px 36px 40px;
+  border-radius: 0 0 14px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 18px;
+}
+
+.pax-select-label {
+  font-size: clamp(1.25rem, 2.4vw, 1.55rem);
+  font-weight: 600;
+  color: var(--color-primary);
+  text-align: center;
+}
+
+.pax-dropdown {
+  position: relative;
+  width: 100%;
+}
+
+.pax-dropdown-trigger {
+  width: 100%;
+  min-height: 78px;
+  padding: 16px 58px;
+  font-family: var(--font-main);
+  font-size: clamp(1.35rem, 3vw, 1.85rem);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-text-dark);
+  background-color: var(--color-white);
+  border: 2px solid #d8b9a8;
+  border-radius: 14px;
+  box-shadow: 0 3px 10px rgba(90, 29, 22, 0.09);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.2s, box-shadow 0.2s, background-color 0.15s;
+}
+
+.pax-dropdown-trigger--placeholder {
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.pax-dropdown-trigger:hover:not(:disabled) {
+  border-color: var(--color-button);
+  background-color: #fffcf8;
+}
+
+.pax-dropdown-trigger:focus-visible,
+.pax-dropdown-trigger--open {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 4px rgba(155, 71, 51, 0.18), 0 6px 18px rgba(90, 29, 22, 0.12);
+}
+
+.pax-dropdown-trigger:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.pax-dropdown-value {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pax-select-arrow {
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  color: var(--color-primary);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.22s ease;
+}
+
+.pax-select-arrow--open {
+  transform: translateY(-50%) rotate(180deg);
+}
+
+.pax-select-arrow svg {
+  width: 100%;
+  height: 100%;
+}
+
+.pax-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background-color: rgba(42, 26, 20, 0.56);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: pax-fade-in 0.16s ease-out;
+}
+
+@keyframes pax-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.pax-modal {
+  width: 100%;
+  max-width: 620px;
+  max-height: 90dvh;
+  background-color: var(--color-card);
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 60px rgba(42, 20, 14, 0.35);
+  border: 1.5px solid #e7d2bf;
+  animation: pax-menu-in 0.18s ease-out;
+}
+
+@keyframes pax-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pax-modal-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 16px 24px;
+  background-color: var(--color-primary);
+  color: var(--color-white);
+  font-size: clamp(1.3rem, 2.8vw, 1.75rem);
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.pax-modal-close {
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.16);
+  color: var(--color-white);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  transition: background-color 0.15s;
+}
+
+.pax-modal-close:hover {
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
+.pax-modal-close svg {
+  width: 22px;
+  height: 22px;
+}
+
+.pax-modal-body {
+  padding: 20px 24px 26px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pax-modal-sub {
+  font-size: 1.05rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.pax-dropdown-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pax-dropdown-option {
+  min-height: 76px;
+  padding: 10px 6px;
+  border: 1.5px solid #e6d0be;
+  border-radius: 12px;
+  background-color: var(--color-white);
+  color: var(--color-text-dark);
+  font-family: var(--font-main);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease, color 0.14s ease;
+}
+
+.pax-dropdown-option:hover {
+  background-color: #fde8dc;
+  border-color: var(--color-button);
+  color: var(--color-primary);
+}
+
+.pax-dropdown-option:active {
+  transform: scale(0.96);
+}
+
+.pax-dropdown-option--selected {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-white);
+  box-shadow: 0 4px 12px rgba(155, 71, 51, 0.3);
+}
+
+.pax-dropdown-option--selected:hover {
+  background-color: var(--color-button-hover);
+  border-color: var(--color-button-hover);
+  color: var(--color-white);
+}
+
+.pax-dropdown-option-num {
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1.05;
+}
+
+.pax-dropdown-option-unit {
+  font-size: 0.78rem;
+  font-weight: 500;
+  opacity: 0.8;
+  line-height: 1.1;
+}
+
+.pax-select-hint {
+  font-size: clamp(0.96rem, 1.8vw, 1.1rem);
+  color: var(--color-text-muted);
+  text-align: center;
+  margin-top: -4px;
+}
+
+.pax-actions {
+  margin-top: 8px;
+}
+
+.pax-submit-btn {
+  width: 100%;
+  min-height: 70px;
+  padding: 16px 28px;
+  font-size: clamp(1.35rem, 2.8vw, 1.75rem);
+  font-weight: 700;
+  border-radius: 14px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .keypad-wrapper {
   width: 100%;
   max-width: 450px;
@@ -528,9 +832,11 @@ img {
   transform: translateX(-50%) translateY(0);
 }
    /* The logo is already inside the background picture.
-      Hide the page logo but keep its space so the heading stays below it. */
+      Hide the page logo and reserve responsive vertical space so headings stay cleanly below it. */
    .logo-area {
      visibility: hidden;
+     height: clamp(110px, max(12vw, 17vh), 195px);
+     overflow: hidden;
    }
 
 

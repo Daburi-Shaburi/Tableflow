@@ -30,7 +30,7 @@ export default function AssignModal({
       </h2>
       <p className="modal-text" id="assign-text">
         {queue
-          ? `${queue.queue_number} · ${pax} ${pax === 1 ? 'person' : 'people'}. Pick a free table (or more than one).`
+          ? `${queue.queue_number}${queue.customer_name ? ` · ${queue.customer_name}` : ''} · ${pax} ${pax === 1 ? 'person' : 'people'}. Suggested table(s) pre-selected — tap any free table to adjust.`
           : 'Pick a free table'}
       </p>
       <Legend className="legend--center" />

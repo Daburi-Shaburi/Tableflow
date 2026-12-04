@@ -47,7 +47,8 @@ export default class TablesideOrderService {
     if (!table) {
       return {
         valid: false,
-        error: 'Invalid table link. Please ask staff for assistance.',
+        error:
+          'This table session link has expired or is no longer valid. Please ask Front Desk staff for your current table QR code.',
       };
     }
 

@@ -443,6 +443,9 @@ export default function TablesideOrderView({
                 <use href="#icon-table" />
               </svg>
               Table no. <span id="table-number">{tableNumber}</span>
+              {table?.customer_name ? (
+                <span style={{ opacity: 0.9, fontWeight: 600 }}> · {table.customer_name}</span>
+              ) : null}
             </span>
             <span className="info-item">
               <svg className="icon">

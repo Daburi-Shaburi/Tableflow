@@ -11,16 +11,53 @@
 
 /* ---------- TABLET ---------- */
 @media (max-width: 900px) {
+  body {
+    background-attachment: scroll;
+  }
+
+  .logo-area {
+    height: clamp(96px, 16vw, 150px);
+    margin-bottom: 16px;
+  }
+
   .logo-image {
     height: 84px;
   }
 
   .screen-title {
-    font-size: 1.7rem;
+    font-size: 1.65rem;
+    margin-bottom: 18px;
   }
 
   .screen-title--large {
-    font-size: 2.3rem;
+    font-size: 2.2rem;
+  }
+
+  .pax-entry-card {
+    max-width: 600px;
+  }
+
+  .pax-entry-body {
+    padding: 30px 26px 34px;
+    gap: 16px;
+  }
+
+  .pax-dropdown-trigger {
+    min-height: 72px;
+    padding: 14px 52px;
+  }
+
+  .pax-dropdown-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .pax-dropdown-option {
+    min-height: 64px;
+  }
+
+  .pax-submit-btn {
+    min-height: 66px;
   }
 
   .confirm-number {
@@ -47,7 +84,12 @@
 /* ---------- MOBILE ---------- */
 @media (max-width: 600px) {
   .kiosk-screen {
-    padding: 16px 16px 32px;
+    padding: 16px 14px 32px;
+  }
+
+  .logo-area {
+    height: clamp(84px, 24vw, 128px);
+    margin-bottom: 14px;
   }
 
   .logo-image {
@@ -55,11 +97,14 @@
   }
 
   .screen-title {
-    font-size: 1.4rem;
+    font-size: 1.35rem;
+    line-height: 1.3;
+    margin-bottom: 16px;
+    padding: 0 6px;
   }
 
   .screen-title--large {
-    font-size: 1.9rem;
+    font-size: 1.85rem;
   }
 
   .keypad-grid {
@@ -71,9 +116,89 @@
     font-size: 1.7rem;
   }
 
-  .button {
+  .pax-entry-card {
+    max-width: 100%;
+    border-radius: 14px;
+  }
+
+  .pax-entry-card .card-header {
+    min-height: 60px;
+    font-size: 1.5rem;
+  }
+
+  .pax-entry-body {
+    padding: 26px 18px 28px;
+    gap: 14px;
+  }
+
+  .pax-select-label {
+    font-size: 1.15rem;
+  }
+
+  .pax-dropdown-trigger {
+    min-height: 66px;
     font-size: 1.3rem;
+    padding: 14px 48px;
+    border-radius: 12px;
+  }
+
+  .pax-select-arrow {
+    right: 16px;
+    width: 26px;
+    height: 26px;
+  }
+
+  .pax-modal-overlay {
+    padding: 12px;
+  }
+
+  .pax-modal {
+    border-radius: 16px;
+  }
+
+  .pax-modal-bar {
+    padding: 14px 14px 14px 18px;
+    font-size: 1.25rem;
+  }
+
+  .pax-modal-body {
+    padding: 16px 14px 20px;
+    gap: 12px;
+  }
+
+  .pax-dropdown-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .pax-dropdown-option {
+    min-height: 62px;
+    padding: 8px 4px;
+    border-radius: 10px;
+  }
+
+  .pax-dropdown-option-num {
+    font-size: 1.45rem;
+  }
+
+  .pax-dropdown-option-unit {
+    font-size: 0.74rem;
+  }
+
+  .pax-select-hint {
+    font-size: 0.94rem;
+  }
+
+  .pax-submit-btn {
+    min-height: 62px;
+    font-size: 1.3rem;
+    padding: 14px 20px;
+  }
+
+  .button {
+    font-size: 1.25rem;
     padding: 12px 24px;
+    min-height: 50px;
   }
 
   /* Buttons stack on top of each other on phones */
@@ -82,16 +207,22 @@
     align-items: stretch;
     gap: var(--space-small);
     width: 100%;
-    max-width: 320px;
+    max-width: 360px;
   }
 
   .card-header {
-    font-size: 1.5rem;
+    font-size: 1.35rem;
     min-height: 54px;
+    padding: 8px 16px;
+  }
+
+  .pax-header-icon {
+    width: 22px;
+    height: 22px;
   }
 
   .confirm-card .card-body {
-    min-height: 220px;
+    min-height: 210px;
   }
 
   .confirm-number {
@@ -99,28 +230,33 @@
   }
 
   .confirm-label {
-    font-size: 1.4rem;
+    font-size: 1.35rem;
   }
 
   .queue-number-text {
-    font-size: 4rem;
+    font-size: 3.8rem;
   }
 
   .wait-time-pill {
-    font-size: 1.15rem;
-    padding: 10px 16px;
-    flex-wrap: wrap;
+    font-size: 1.05rem;
+    padding: 12px 16px;
+    flex-direction: column;
+    gap: 6px;
     justify-content: center;
-    border-radius: 24px;
+    border-radius: 18px;
+  }
+
+  .wait-time-pill .divider {
+    display: none;
   }
 
   .wait-time-pill svg {
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
   }
 
   .photo-note {
-    font-size: 1.1rem;
+    font-size: 1.05rem;
   }
 
   .title-divider::before,

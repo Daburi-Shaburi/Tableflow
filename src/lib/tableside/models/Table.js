@@ -46,6 +46,8 @@ export default class Table {
   #startTime;
   #diningTimeLimit;
   #queueId;
+  #customerName;
+  #queueNumber;
   #billingOutPing;
   #billingOutAt;
 
@@ -59,6 +61,8 @@ export default class Table {
     startTime = null,
     diningTimeLimit = 120,
     queueId = null,
+    customerName = null,
+    queueNumber = null,
     billingOutPing = false,
     billingOutAt = null,
   }) {
@@ -79,6 +83,14 @@ export default class Table {
     this.#queueId =
       this.#status === TABLE_STATUS.OCCUPIED && queueId !== null && queueId !== undefined
         ? Number(queueId)
+        : null;
+    this.#customerName =
+      this.#status === TABLE_STATUS.OCCUPIED && customerName
+        ? String(customerName).trim()
+        : null;
+    this.#queueNumber =
+      this.#status === TABLE_STATUS.OCCUPIED && queueNumber
+        ? String(queueNumber).trim()
         : null;
     this.#billingOutPing =
       this.#status === TABLE_STATUS.OCCUPIED ? Boolean(billingOutPing) : false;
@@ -120,6 +132,14 @@ export default class Table {
 
   getQueueId() {
     return this.#queueId;
+  }
+
+  getCustomerName() {
+    return this.#customerName;
+  }
+
+  getQueueNumber() {
+    return this.#queueNumber;
   }
 
   hasBillingOutPing() {
@@ -181,6 +201,8 @@ export default class Table {
     this.#currentSessionId = null;
     this.#startTime = null;
     this.#queueId = null;
+    this.#customerName = null;
+    this.#queueNumber = null;
     this.#billingOutPing = false;
     this.#billingOutAt = null;
   }
@@ -204,6 +226,8 @@ export default class Table {
       start_time: this.#startTime,
       dining_time_limit: this.#diningTimeLimit,
       queue_id: this.#queueId,
+      customer_name: this.#customerName,
+      queue_number: this.#queueNumber,
       is_occupied: this.isOccupied(),
       billing_out_ping: this.#billingOutPing,
       billing_out_at: this.#billingOutAt,

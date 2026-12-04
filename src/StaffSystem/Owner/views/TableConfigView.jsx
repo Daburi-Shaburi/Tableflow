@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { supabase } from '../../../lib/supabase/client';
 import { TABLE_STATUS } from '../../../lib/tableside/models/Table';
+import { downloadTableQrPng, printTableQrCards } from '../../Shared/tableQrActions';
 
 export default function TableConfigView({ user, isVisible }) {
   const [tables, setTables] = useState([]);
@@ -17,10 +18,12 @@ export default function TableConfigView({ user, isVisible }) {
   const [tableToDelete, setTableToDelete] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Table Link Modal States
+  // Table Link & QR Modal States
   const [linkModalTable, setLinkModalTable] = useState(null);
   const [linkData, setLinkData] = useState(null);
   const [linkLoading, setLinkLoading] = useState(false);
+  const [regeneratingQr, setRegeneratingQr] = useState(false);
+  const [qrNotice, setQrNotice] = useState('');
   const [copied, setCopied] = useState(false);
 
   const authToken = user?.authToken;
@@ -198,11 +201,12 @@ export default function TableConfigView({ user, isVisible }) {
     }
   };
 
-  // Open Table Link modal (just the link — no QR image)
+  // Open Table Link & QR modal
   const handleOpenLinkModal = async (table) => {
     setLinkModalTable(table);
     setLinkLoading(true);
     setLinkData(null);
+    setQrNotice('');
     setCopied(false);
 
     try {
@@ -219,6 +223,33 @@ export default function TableConfigView({ user, isVisible }) {
       alert(err.message || 'Unable to load link for this table.');
     } finally {
       setLinkLoading(false);
+    }
+  };
+
+  // Generate a brand-new unique QR token for an AVAILABLE table (disabled while OCCUPIED)
+  const handleRegenerateQr = async () => {
+    if (!linkModalTable || regeneratingQr || linkData?.is_occupied) return;
+    setRegeneratingQr(true);
+    setQrNotice('');
+    setCopied(false);
+
+    try {
+      const res = await fetch(`/api/tables/${linkModalTable.table_id}/link`, {
+        method: 'POST',
+        headers: staffHeaders,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || 'Failed to generate new QR code.');
+      }
+      setLinkData(data);
+      setQrNotice('New unique QR generated — previous link is now disabled.');
+      await fetchTables();
+    } catch (err) {
+      console.error('Error regenerating table QR:', err);
+      alert(err.message || 'Unable to generate a new QR code.');
+    } finally {
+      setRegeneratingQr(false);
     }
   };
 
@@ -326,7 +357,9 @@ export default function TableConfigView({ user, isVisible }) {
                   </div>
                   <span className="table-card-seats">
                     <svg className="icon"><use href="#icon-user" /></svg>
-                    {table.capacity} {Number(table.capacity) === 1 ? 'Seat' : 'Seats'}
+                    {isOccupied && table.customer_name
+                      ? `${table.customer_name} · ${table.capacity} ${Number(table.capacity) === 1 ? 'Seat' : 'Seats'}`
+                      : `${table.capacity} ${Number(table.capacity) === 1 ? 'Seat' : 'Seats'}`}
                   </span>
                 </div>
               </div>
@@ -341,7 +374,7 @@ export default function TableConfigView({ user, isVisible }) {
                   onClick={() => handleOpenLinkModal(table)}
                 >
                   <svg className="icon"><use href="#icon-link" /></svg>
-                  <span>Link</span>
+                  <span>QR Link</span>
                 </button>
 
                 <button
@@ -389,35 +422,46 @@ export default function TableConfigView({ user, isVisible }) {
         })}
       </div>
 
-      {/* TABLE LINK MODAL */}
+      {/* TABLE LINK & QR MODAL */}
       {linkModalTable && (
-        <div className="modal-overlay" id="modal-overlay-link">
-          <section className="modal" id="modal-table-link" style={{ maxWidth: '440px' }}>
+        <div
+          className="modal-overlay"
+          id="modal-overlay-link"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !regeneratingQr) {
+              setLinkModalTable(null);
+            }
+          }}
+        >
+          <section className="modal" id="modal-table-link" style={{ maxWidth: '460px' }}>
             <div className="modal-bar">
               <svg className="icon"><use href="#icon-link" /></svg>
-              <span>Table {linkModalTable.table_number} Link</span>
+              <span>Table {linkModalTable.table_number} Link &amp; QR</span>
               <button
                 type="button"
                 className="modal-x"
                 aria-label="Close"
-                onClick={() => setLinkModalTable(null)}
+                onClick={() => !regeneratingQr && setLinkModalTable(null)}
               >
                 <svg className="icon"><use href="#icon-close" /></svg>
               </button>
             </div>
 
-            <div className="modal-body" style={{ padding: '24px 20px', textAlign: 'center' }}>
+            <div className="modal-body" style={{ padding: '22px 20px', textAlign: 'center' }}>
               {linkLoading ? (
                 <div style={{ padding: '32px', color: 'var(--muted)' }}>
-                  Loading table link...
+                  Generating table QR code...
                 </div>
               ) : linkData ? (
                 <>
-                  <div style={{ marginBottom: '16px' }}>
+                  <div style={{ marginBottom: '12px' }}>
                     <h3 style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--brand-dark)', margin: 0 }}>
                       Table {linkData.table_number}
+                      {linkData.is_occupied && linkData.customer_name
+                        ? ` · ${linkData.customer_name}`
+                        : ''}
                     </h3>
-                    <p style={{ fontSize: '0.88rem', color: 'var(--muted)', margin: '4px 0 0' }}>
+                    <p style={{ fontSize: '0.86rem', color: 'var(--muted)', margin: '4px 0 0' }}>
                       Seating Capacity: {linkData.capacity} Guests
                     </p>
                   </div>
@@ -425,7 +469,7 @@ export default function TableConfigView({ user, isVisible }) {
                   {/* Read-Only Status Indicator */}
                   <div
                     style={{
-                      padding: '12px 16px',
+                      padding: '10px 14px',
                       background: linkData.is_occupied ? '#fff5f5' : '#f0fdf4',
                       border: `1px solid ${linkData.is_occupied ? '#fecaca' : '#bbf7d0'}`,
                       borderRadius: '10px',
@@ -436,7 +480,7 @@ export default function TableConfigView({ user, isVisible }) {
                       style={{
                         margin: 0,
                         fontWeight: 700,
-                        fontSize: '0.92rem',
+                        fontSize: '0.9rem',
                         color: linkData.is_occupied ? '#991b1b' : '#166534',
                       }}
                     >
@@ -444,15 +488,115 @@ export default function TableConfigView({ user, isVisible }) {
                     </p>
                     <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'var(--muted)' }}>
                       {linkData.is_occupied
-                        ? 'Assigned to customers by Front Desk (ordering enabled).'
-                        : 'Standby — Front Desk opens and closes tables for customers.'}
+                        ? 'Active dining session — unique QR code enabled for current guests.'
+                        : 'Standby — a fresh unique QR code is automatically generated when Front Desk seats a party.'}
                     </p>
+                  </div>
+
+                  {/* Scannable Session QR Code */}
+                  {linkData.qr_data_url && (
+                    <div
+                      style={{
+                        marginTop: '14px',
+                        padding: '14px',
+                        background: '#ffffff',
+                        border: '1.5px solid #e8d5c4',
+                        borderRadius: '14px',
+                        display: 'inline-flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '8px',
+                      }}
+                    >
+                      <img
+                        src={linkData.qr_data_url}
+                        alt={`Table ${linkData.table_number} Session QR Code`}
+                        style={{
+                          width: '196px',
+                          height: '196px',
+                          display: 'block',
+                          borderRadius: '6px',
+                        }}
+                      />
+                      <span style={{ fontSize: '0.76rem', color: 'var(--muted)', fontWeight: 600 }}>
+                        {linkData.is_occupied ? 'Active Session QR Code' : 'Current Standby QR Code'}
+                      </span>
+                    </div>
+                  )}
+
+                  {qrNotice && (
+                    <div
+                      style={{
+                        marginTop: '10px',
+                        padding: '8px 12px',
+                        background: '#ecfdf5',
+                        border: '1px solid #a7f3d0',
+                        borderRadius: '8px',
+                        fontSize: '0.8rem',
+                        fontWeight: 600,
+                        color: '#065f46',
+                      }}
+                    >
+                      {qrNotice}
+                    </div>
+                  )}
+
+                  {/* QR Generation & Export Actions */}
+                  <div
+                    style={{
+                      marginTop: '12px',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="button button--primary"
+                      style={{ padding: '8px 14px', fontSize: '0.82rem', minHeight: '38px' }}
+                      onClick={handleRegenerateQr}
+                      disabled={regeneratingQr || Boolean(linkData.is_occupied)}
+                      title={
+                        linkData.is_occupied
+                          ? `Cannot generate a new QR while Table ${linkData.table_number} is OCCUPIED`
+                          : `Generate a new unique QR for Table ${linkData.table_number}`
+                      }
+                    >
+                      <svg className="icon"><use href="#icon-restore" /></svg>
+                      {regeneratingQr ? 'Generating...' : 'Generate New QR'}
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--outline"
+                      style={{ padding: '8px 12px', fontSize: '0.82rem', minHeight: '38px' }}
+                      disabled={!linkData.qr_data_url || regeneratingQr}
+                      onClick={() =>
+                        downloadTableQrPng({
+                          qrDataUrl: linkData.qr_data_url,
+                          tableNumber: linkData.table_number,
+                        })
+                      }
+                    >
+                      <svg className="icon"><use href="#icon-download" /></svg>
+                      Download
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--outline"
+                      style={{ padding: '8px 12px', fontSize: '0.82rem', minHeight: '38px' }}
+                      disabled={!linkData.qr_data_url || regeneratingQr}
+                      onClick={() => printTableQrCards([linkData])}
+                    >
+                      <svg className="icon"><use href="#icon-print" /></svg>
+                      Print
+                    </button>
                   </div>
 
                   {/* Public Customer URL */}
                   <div
                     style={{
-                      marginTop: '14px',
+                      marginTop: '12px',
                       padding: '10px 12px',
                       background: '#fcf8f3',
                       border: '1px dashed #dec2a8',
@@ -468,9 +612,10 @@ export default function TableConfigView({ user, isVisible }) {
                       value={linkData.url}
                       style={{
                         flex: 1,
+                        minWidth: 0,
                         background: 'transparent',
                         border: 'none',
-                        fontSize: '0.84rem',
+                        fontSize: '0.82rem',
                         color: 'var(--brand-dark)',
                         fontFamily: 'monospace',
                         outline: 'none',
@@ -479,7 +624,7 @@ export default function TableConfigView({ user, isVisible }) {
                     <button
                       type="button"
                       className="button button--outline"
-                      style={{ padding: '4px 10px', fontSize: '0.78rem', height: 'auto' }}
+                      style={{ padding: '4px 10px', fontSize: '0.78rem', minHeight: '32px' }}
                       onClick={handleCopyLink}
                     >
                       {copied ? 'Copied' : 'Copy'}
@@ -489,17 +634,18 @@ export default function TableConfigView({ user, isVisible }) {
                       target="_blank"
                       rel="noopener noreferrer"
                       className="button button--primary"
-                      style={{ padding: '4px 12px', fontSize: '0.78rem', height: 'auto', textDecoration: 'none' }}
+                      style={{ padding: '4px 12px', fontSize: '0.78rem', minHeight: '32px', textDecoration: 'none' }}
                       title="Open table customer page in new tab"
                     >
                       Open
                     </a>
                   </div>
 
-                  <div className="modal-buttons" style={{ marginTop: '20px' }}>
+                  <div className="modal-buttons" style={{ marginTop: '16px' }}>
                     <button
                       type="button"
                       className="button button--outline"
+                      disabled={regeneratingQr}
                       onClick={() => setLinkModalTable(null)}
                     >
                       Close

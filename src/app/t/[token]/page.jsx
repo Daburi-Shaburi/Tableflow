@@ -95,8 +95,15 @@ export default function CustomerTablesidePage({ params }) {
       if (!res.ok || !data.valid) {
         TableSession.clearStorage(token);
         activeSessionIdRef.current = null;
+        if (wasBillingOutRef.current) {
+          wasBillingOutRef.current = false;
+          setPaymentCompletedOpen(true);
+        }
         setInvalidToken(true);
-        setErrorMessage(data.message || 'Invalid table link.');
+        setErrorMessage(
+          data.message ||
+            'This table session link has expired or is no longer valid. Please ask staff for a new QR code.'
+        );
         return;
       }
 
@@ -404,11 +411,11 @@ export default function CustomerTablesidePage({ params }) {
             style={{
               fontSize: '1.6rem',
               fontWeight: 800,
-              color: '#6b2116',
+              color: paymentCompletedOpen ? '#2e8b57' : '#6b2116',
               marginBottom: '12px',
             }}
           >
-            Invalid table link
+            {paymentCompletedOpen ? 'Payment Completed' : 'Session Link Expired'}
           </h1>
           <p
             style={{
@@ -418,7 +425,10 @@ export default function CustomerTablesidePage({ params }) {
               marginBottom: '24px',
             }}
           >
-            {errorMessage || 'Please ask staff for assistance.'}
+            {paymentCompletedOpen
+              ? 'Your payment has been completed! Thank you for dining with us.'
+              : errorMessage ||
+                'This table session link has expired or is no longer active. Please ask Front Desk staff for a new QR code.'}
           </p>
         </div>
       </div>

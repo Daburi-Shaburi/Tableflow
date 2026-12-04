@@ -259,11 +259,27 @@ export default class RoleGuard {
   }
 
   /**
-   * Verifies that the caller is an authenticated staff member (e.g., to generate/print QR codes).
+   * Verifies that the caller is an authenticated staff member (e.g., to view/print QR codes).
    */
   assertAuthenticatedStaff(actor) {
     if (!actor) {
       throw new TableAccessError('Authentication required.', 401);
+    }
+  }
+
+  /**
+   * Verifies permission to regenerate/rotate a table's unique session QR token.
+   * Rule: Owner or Front Desk can regenerate table QR links.
+   */
+  assertCanRegenerateTableLink(actor) {
+    if (!actor) {
+      throw new TableAccessError('Authentication required.', 401);
+    }
+    if (actor.roleKey !== STAFF_ROLES.OWNER && actor.roleKey !== STAFF_ROLES.FRONT_DESK) {
+      throw new TableAccessError(
+        'Permission denied: Only Front Desk or Owner can regenerate table QR codes.',
+        403
+      );
     }
   }
 

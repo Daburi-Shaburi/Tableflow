@@ -4,12 +4,19 @@ import path from 'path';
 const STATE_FILE = path.join(process.cwd(), '.tableside-state.json');
 
 // In-memory fallback for read-only serverless filesystems (e.g. Vercel)
-let MEMORY_STATE = { tokens: {}, sessions: {}, orderSessions: {}, billingPings: {}, assistanceReasons: {} };
+let MEMORY_STATE = {
+  tokens: {},
+  sessions: {},
+  orderSessions: {},
+  billingPings: {},
+  assistanceReasons: {},
+  calledQueue: null,
+};
 
 /**
  * Internal Repository Helper: LocalStateStore
  * Provides process-safe persistence for table QR tokens, active table session IDs,
- * order-to-session bindings, active billing-out pings, and assistance reasons.
+ * order-to-session bindings, active billing-out pings, assistance reasons, and active queue calls.
  */
 export default class LocalStateStore {
   static #read() {
@@ -32,6 +39,10 @@ export default class LocalStateStore {
             parsed?.assistanceReasons && typeof parsed.assistanceReasons === 'object'
               ? parsed.assistanceReasons
               : {},
+          calledQueue:
+            parsed?.calledQueue && typeof parsed.calledQueue === 'object'
+              ? parsed.calledQueue
+              : null,
         };
         return MEMORY_STATE;
       }
@@ -162,6 +173,38 @@ export default class LocalStateStore {
   static getAssistanceReasons() {
     const state = LocalStateStore.#read();
     return state.assistanceReasons || {};
+  }
+
+  static setCalledQueue({ queue_id, queue_number, customer_name = null, pax = null }) {
+    const state = LocalStateStore.#read();
+    const prev = state.calledQueue;
+    const sameQueue = prev && Number(prev.queue_id) === Number(queue_id);
+    const nextPingCount = sameQueue ? (Number(prev.ping_count) || 1) + 1 : 1;
+
+    state.calledQueue = {
+      queue_id: Number(queue_id),
+      queue_number: String(queue_number || ''),
+      customer_name: customer_name ? String(customer_name).trim() : null,
+      pax: pax ? Number(pax) : null,
+      ping_count: nextPingCount,
+      called_at: new Date().toISOString(),
+    };
+    LocalStateStore.#write(state);
+    return state.calledQueue;
+  }
+
+  static getCalledQueue() {
+    const state = LocalStateStore.#read();
+    return state.calledQueue || null;
+  }
+
+  static clearCalledQueue(queueId = null) {
+    const state = LocalStateStore.#read();
+    if (!state.calledQueue) return;
+    if (queueId === null || Number(state.calledQueue.queue_id) === Number(queueId)) {
+      state.calledQueue = null;
+      LocalStateStore.#write(state);
+    }
   }
 
   static getAll() {

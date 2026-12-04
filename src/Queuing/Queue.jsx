@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import './style.css';
 import './responsive.css';
 import ConfirmStep from './ConfirmStep';
@@ -6,11 +6,12 @@ import QueueNumberStep from './QueueNumberStep';
 import NameStep from './NameStep';
 import { createQueueTicket } from '../lib/queueService';
 
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', null, '0', 'backspace'];
 const MAX_PAX = 20;
+const PAX_OPTIONS = Array.from({ length: MAX_PAX }, (_, i) => i + 1);
 
 export default function Queue() {
-  const [digits, setDigits] = useState('');
+  const [pax, setPax] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [step, setStep] = useState('entry'); // 'entry' | 'name' | 'confirm' | 'number'
   const [customerName, setCustomerName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -20,6 +21,19 @@ export default function Queue() {
     waitTime: '-- min',
   });
 
+  useEffect(() => {
+    if (!pickerOpen) return;
+
+    function handleKeyDown(e) {
+      if (e.key === 'Escape') {
+        setPickerOpen(false);
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [pickerOpen]);
+
   function showToast(message, duration = 4000) {
     setToastMessage(message);
     setTimeout(() => {
@@ -27,29 +41,10 @@ export default function Queue() {
     }, duration);
   }
 
-  function handleKeyPress(key) {
-    if (key === null || isSubmitting) return;
-
-    if (key === 'backspace') {
-      setDigits((prev) => prev.slice(0, -1));
-      return;
-    }
-
-    if (digits.length >= 2) return;
-
-    const nextDigits = digits === '0' ? key : `${digits}${key}`;
-    if (Number(nextDigits) > MAX_PAX) {
-      showToast(`Maximum of ${MAX_PAX} diners per queue.`);
-      return;
-    }
-
-    setDigits(nextDigits);
-  }
-
   function handleGenerateClick() {
-    const paxNum = Number(digits);
-    if (!digits || paxNum <= 0) {
-      showToast('Please enter the number of diners.');
+    const paxNum = Number(pax);
+    if (!pax || paxNum <= 0) {
+      showToast('Please select the number of diners.');
       return;
     }
     if (paxNum > MAX_PAX) {
@@ -69,7 +64,7 @@ export default function Queue() {
       // 1. Checks Supabase connection to tbl_queue
       // 2. Generates 24-hour reset queue number
       // 3. Inputs queue_id and queue_number into tbl_queue
-      const ticket = await createQueueTicket({ pax: digits, customerName });
+      const ticket = await createQueueTicket({ pax, customerName });
 
       setTicketData({
         queueNumber: ticket.queue_number,
@@ -102,7 +97,7 @@ export default function Queue() {
     return (
       <>
         <ConfirmStep
-          paxCount={digits}
+          paxCount={pax}
           customerName={customerName}
           isLoading={isSubmitting}
           onCancel={() => {
@@ -121,7 +116,7 @@ export default function Queue() {
         queueNumber={ticketData.queueNumber}
         waitTime={ticketData.waitTime}
         onFinished={() => {
-          setDigits('');
+          setPax('');
           setCustomerName('');
           setTicketData({ queueNumber: 'A-000', waitTime: '-- min' });
           setStep('entry');
@@ -146,68 +141,146 @@ export default function Queue() {
 
         <h1 className="screen-title">Please provide the number of people dining:</h1>
 
-        <div className="keypad-wrapper">
-          <div className="keypad-display" aria-live="polite">
-            {digits || '0'}
-          </div>
-
-          <div className="keypad-grid">
-            {KEYS.map((key, index) => {
-              if (key === null) {
-                return <span key={`empty-${index}`} />;
-              }
-
-              if (key === 'backspace') {
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    className="keypad-button"
-                    aria-label="Delete last digit"
-                    onClick={() => handleKeyPress('backspace')}
-                    disabled={isSubmitting}
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinejoin="round"
-                      strokeLinecap="round"
-                    >
-                      <path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7z" />
-                      <path d="M12.5 9.5l5 5M17.5 9.5l-5 5" />
-                    </svg>
-                  </button>
-                );
-              }
-
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className="keypad-button"
-                  onClick={() => handleKeyPress(key)}
-                  disabled={isSubmitting}
-                >
-                  {key}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="keypad-actions">
-            <button
-              type="button"
-              className="button button--primary"
-              onClick={handleGenerateClick}
-              disabled={isSubmitting}
+        <section className="card pax-entry-card">
+          <div className="card-header">
+            <svg
+              className="pax-header-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
             >
-              Generate Queue Number
-            </button>
+              <circle cx="12" cy="8" r="3.2" />
+              <circle cx="5.5" cy="10" r="2.2" />
+              <circle cx="18.5" cy="10" r="2.2" />
+              <path d="M6.5 19c0-3.2 2.4-5.2 5.5-5.2s5.5 2 5.5 5.2" />
+              <path d="M1.8 17.5c0-2 1.5-3.4 3.7-3.4" />
+              <path d="M22.2 17.5c0-2-1.5-3.4-3.7-3.4" />
+            </svg>
+            <span>Party Size</span>
+          </div>
+
+          <div className="card-body pax-entry-body">
+            <span id="pax-select-label" className="pax-select-label">
+              How many guests will be dining?
+            </span>
+
+            <div className="pax-dropdown">
+              <button
+                type="button"
+                id="pax-select"
+                className={`pax-dropdown-trigger${!pax ? ' pax-dropdown-trigger--placeholder' : ''}${pickerOpen ? ' pax-dropdown-trigger--open' : ''}`}
+                aria-labelledby="pax-select-label"
+                aria-haspopup="dialog"
+                aria-expanded={pickerOpen}
+                disabled={isSubmitting}
+                onClick={() => setPickerOpen(true)}
+              >
+                <span className="pax-dropdown-value">
+                  {pax
+                    ? `${pax} ${Number(pax) === 1 ? 'person' : 'people'}`
+                    : 'Select number of diners'}
+                </span>
+                <span
+                  className={`pax-select-arrow${pickerOpen ? ' pax-select-arrow--open' : ''}`}
+                  aria-hidden="true"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </span>
+              </button>
+            </div>
+
+            <p className="pax-select-hint">Up to {MAX_PAX} guests per queue ticket</p>
+
+            <div className="pax-actions">
+              <button
+                type="button"
+                className="button button--primary pax-submit-btn"
+                onClick={handleGenerateClick}
+                disabled={isSubmitting}
+              >
+                Generate Queue Number
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {pickerOpen && (
+        <div
+          className="pax-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pax-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setPickerOpen(false);
+            }
+          }}
+        >
+          <div className="pax-modal">
+            <div className="pax-modal-bar">
+              <span id="pax-modal-title">Select Number of Diners</span>
+              <button
+                type="button"
+                className="pax-modal-close"
+                aria-label="Close"
+                onClick={() => setPickerOpen(false)}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="pax-modal-body">
+              <p className="pax-modal-sub">Tap your party size (1 – {MAX_PAX} guests)</p>
+              <div className="pax-dropdown-grid" role="listbox" aria-labelledby="pax-modal-title">
+                {PAX_OPTIONS.map((count) => {
+                  const isSelected = String(count) === String(pax);
+                  return (
+                    <button
+                      key={count}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      className={`pax-dropdown-option${isSelected ? ' pax-dropdown-option--selected' : ''}`}
+                      onClick={() => {
+                        setPax(String(count));
+                        setPickerOpen(false);
+                      }}
+                    >
+                      <span className="pax-dropdown-option-num">{count}</span>
+                      <span className="pax-dropdown-option-unit">
+                        {count === 1 ? 'person' : 'people'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
-      </main>
+      )}
 
       {toastMessage && <div className="toast toast--visible">{toastMessage}</div>}
     </>

@@ -4,6 +4,7 @@ const NAV_ITEMS = [
   { view: 'dashboard', icon: 'dashboard', label: 'Dashboard' },
   { view: 'queues', icon: 'table', label: 'Queue and Tables' },
   { view: 'timers', icon: 'clock', label: 'Time Table Status' },
+  { view: 'links', icon: 'qr', label: 'Table Links & QR' },
 ];
 
 export default function Drawer({ open, activeView, onNavigate, onClose, onLogout }) {

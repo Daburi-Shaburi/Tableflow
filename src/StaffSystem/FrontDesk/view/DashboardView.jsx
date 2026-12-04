@@ -62,7 +62,10 @@ export default function DashboardView({ hidden, onNavigate, queue = [], tables =
             <ul className="next-list">
               {needAttention.map((t) => (
                 <li key={t.table_id} className="next-list__item">
-                  <strong>Table {t.table_number}</strong>
+                  <strong>
+                    Table {t.table_number}
+                    {t.customer_name ? ` · ${t.customer_name}` : ''}
+                  </strong>
                   <span>{t.state === 'expired' ? 'Time is up' : 'Almost out of time'}</span>
                   <span>{formatRemaining(t.remainingMs)}</span>
                 </li>

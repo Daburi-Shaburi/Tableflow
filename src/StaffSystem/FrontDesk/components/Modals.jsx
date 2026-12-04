@@ -4,6 +4,8 @@ import AssignModal from './AssignModal';
 import ConfirmAssignModal from './ConfirmAssignModal';
 import ConfirmModal from './ConfirmModal';
 import RemoveModal from './RemoveModal';
+import SessionQrModal from './SessionQrModal';
+import { preselectTablesForPax } from '../lib/preselectTables';
 import { supabase } from '../lib/supabase/client';
 
 const REMOVED_STATUS = 'cancelled';
@@ -15,14 +17,21 @@ export default function Modals({
   selectedQueue,
   waitingQueue = [],
   tables = [],
+  calledQueue = null,
+  pingingQueueId = null,
+  onPingQueue,
   onQueueChanged,
   onTablesChanged,
 }) {
   const [selectedTableIds, setSelectedTableIds] = useState([]);
   const [isSeating, setIsSeating] = useState(false);
+  const [seatedSessions, setSeatedSessions] = useState([]);
+  const [seatedQueue, setSeatedQueue] = useState(null);
 
   const close = () => {
     setSelectedTableIds([]);
+    setSeatedSessions([]);
+    setSeatedQueue(null);
     setActiveModal(null);
   };
 
@@ -86,7 +95,17 @@ export default function Modals({
 
       if (onQueueChanged) onQueueChanged();
       if (onTablesChanged) onTablesChanged();
-      close();
+
+      // Open the unique Session QR popup right after seating so guests can scan immediately
+      const createdSessions = Array.isArray(data.sessions) ? data.sessions : [];
+      if (createdSessions.length > 0) {
+        setSeatedQueue(selectedQueue);
+        setSeatedSessions(createdSessions);
+        setSelectedTableIds([]);
+        setActiveModal('session-qr');
+      } else {
+        close();
+      }
     } catch (err) {
       console.error('Seat party failed:', err);
       alert(`Could not seat ${selectedQueue.queue_number}.`);
@@ -101,10 +120,26 @@ export default function Modals({
         hidden={activeModal !== 'queue-info'}
         queue={selectedQueue}
         position={position}
+        isCalling={Boolean(
+          selectedQueue &&
+            calledQueue &&
+            Number(calledQueue.queue_id) === Number(selectedQueue.queue_id)
+        )}
+        isPinging={Boolean(
+          selectedQueue && Number(pingingQueueId) === Number(selectedQueue.queue_id)
+        )}
+        pingCount={
+          selectedQueue &&
+          calledQueue &&
+          Number(calledQueue.queue_id) === Number(selectedQueue.queue_id)
+            ? Number(calledQueue.ping_count) || 1
+            : 0
+        }
+        onPing={onPingQueue}
         onClose={close}
         onRemove={() => setActiveModal('remove')}
         onAssign={() => {
-          setSelectedTableIds([]);
+          setSelectedTableIds(preselectTablesForPax(tables, selectedQueue?.pax));
           setActiveModal('assign');
         }}
       />
@@ -138,6 +173,13 @@ export default function Modals({
         queue={selectedQueue}
         onClose={close}
         onRemove={handleRemove}
+      />
+      <SessionQrModal
+        key={seatedSessions.map((s) => `${s.table_id}-${s.session_id || ''}`).join('|') || 'empty'}
+        hidden={activeModal !== 'session-qr'}
+        queue={seatedQueue}
+        sessions={seatedSessions}
+        onClose={close}
       />
     </div>
   );

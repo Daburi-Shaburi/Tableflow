@@ -30,7 +30,7 @@ export default function ConfirmAssignModal({
       </h2>
       <p className="modal-text" id="confirm-assign-text">
         {queue
-          ? `Seat ${queue.queue_number} (${queue.pax} ${queue.pax === 1 ? 'person' : 'people'}) at ${names}? A 2-hour dining timer starts now.`
+          ? `Seat ${queue.queue_number}${queue.customer_name ? ` (${queue.customer_name})` : ''} · ${queue.pax} ${queue.pax === 1 ? 'person' : 'people'} at ${names}? A 2-hour dining timer starts and a unique session QR will be generated.`
           : 'Details'}
       </p>
       <div className="modal-buttons">

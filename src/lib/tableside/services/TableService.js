@@ -23,6 +23,21 @@ export default class TableService {
   }
 
   /**
+   * Generates a fresh cryptographically random session token guaranteed to differ
+   * from the table's previous token so past customers cannot reuse old QR links.
+   *
+   * @param {string|null} previousToken
+   * @returns {string}
+   */
+  #generateFreshToken(previousToken = null) {
+    let token = TableToken.generate(12);
+    while (previousToken && token === previousToken) {
+      token = TableToken.generate(12);
+    }
+    return token;
+  }
+
+  /**
    * Lists all tables ordered by table_number.
    * @returns {Promise<import('../models/Table').default[]>}
    */
@@ -153,20 +168,23 @@ export default class TableService {
     }
 
     const newSessionId = TableSession.generateSessionId();
+    const newToken = this.#generateFreshToken(table.getToken());
+    table.setToken(newToken);
     table.open(newSessionId, { queueId });
 
-    await this.#tableRepo.save(table);
-    return { table, sessionId: newSessionId };
+    const savedTable = await this.#tableRepo.save(table);
+    return { table: savedTable, sessionId: newSessionId, token: savedTable.getToken() };
   }
 
   /**
    * Assigns a waiting queue party to one or more AVAILABLE tables, transitioning each
-   * table from AVAILABLE -> OCCUPIED via table.open() with its own new session ID.
+   * table from AVAILABLE -> OCCUPIED via table.open() with its own new session ID
+   * AND a brand-new unique session QR token so past customers can never access the new session.
    * Role required: Front Desk.
    *
    * @param {Object} actor - Verified staff actor from RoleGuard.
    * @param {{ queueId: number, tableIds: number[] }} params
-   * @returns {Promise<Array<{ table: import('../models/Table').default, sessionId: string }>>}
+   * @returns {Promise<Array<{ table: import('../models/Table').default, sessionId: string, token: string }>>}
    */
   async seatQueueParty(actor, { queueId, tableIds }) {
     this.#roleGuard.assertCanChangeTableStatus(actor);
@@ -201,16 +219,18 @@ export default class TableService {
     // Seat party in queue + tbl_Table via repository
     await this.#tableRepo.seatQueuePartyInDb(cleanQueueId, cleanIds);
 
-    // Transition each Table domain entity via table.open() with a new session ID and persist.
+    // Transition each Table domain entity via table.open() with a fresh unique session token & session ID.
     // Roll back already-opened tables if any save fails so the DB is never left half-seated.
     const opened = [];
     const nowIso = new Date().toISOString();
     try {
       for (const table of tables) {
         const sessionId = TableSession.generateSessionId();
+        const sessionToken = this.#generateFreshToken(table.getToken());
+        table.setToken(sessionToken);
         table.open(sessionId, { queueId: cleanQueueId, startTime: nowIso });
-        await this.#tableRepo.save(table);
-        opened.push({ table, sessionId });
+        const savedTable = await this.#tableRepo.save(table);
+        opened.push({ table: savedTable, sessionId, token: savedTable.getToken() });
       }
     } catch (err) {
       for (const { table } of opened) {
@@ -228,7 +248,8 @@ export default class TableService {
   }
 
   /**
-   * Closes a table (OCCUPIED -> AVAILABLE) and ends its current session.
+   * Closes a table (OCCUPIED -> AVAILABLE), ends its current session, and rotates
+   * its QR token so the closed session's QR link is immediately invalidated.
    * Role required: Front Desk.
    *
    * @param {Object} actor - Verified staff actor from RoleGuard.
@@ -248,9 +269,9 @@ export default class TableService {
       throw new TableAccessError('Table not found.', 404);
     }
 
+    table.setToken(this.#generateFreshToken(table.getToken()));
     table.close();
-    await this.#tableRepo.save(table);
-    return table;
+    return await this.#tableRepo.save(table);
   }
 
   /**
@@ -286,7 +307,7 @@ export default class TableService {
   }
 
   /**
-   * Returns a table's stable customer URL (/t/<token>).
+   * Returns a table's current customer URL (/t/<token>).
    *
    * @param {Object} actor - Verified staff actor from RoleGuard.
    * @param {number} tableId
@@ -312,6 +333,47 @@ export default class TableService {
     return {
       table,
       token,
+      url,
+    };
+  }
+
+  /**
+   * Rotates a table's QR token on demand, immediately invalidating any previous
+   * QR code or link while preserving active dining status, timer, and orders.
+   * Role required: Front Desk or Owner.
+   *
+   * @param {Object} actor - Verified staff actor from RoleGuard.
+   * @param {number} tableId
+   * @param {string} baseUrl
+   */
+  async regenerateTableLink(actor, tableId, baseUrl = '') {
+    this.#roleGuard.assertCanRegenerateTableLink(actor);
+
+    const numId = parseInt(tableId, 10);
+    if (!numId || Number.isNaN(numId)) {
+      throw new TableAccessError('Invalid table ID.', 400);
+    }
+
+    const table = await this.#tableRepo.findById(numId);
+    if (!table) {
+      throw new TableAccessError('Table not found.', 404);
+    }
+
+    if (table.isOccupied()) {
+      throw new TableAccessError(
+        `Cannot generate a new QR code while Table ${table.getTableNumber()} is OCCUPIED.`,
+        409
+      );
+    }
+
+    const freshToken = this.#generateFreshToken(table.getToken());
+    const updatedTable = await this.#tableRepo.updateToken(table, freshToken);
+    const origin = baseUrl ? baseUrl.replace(/\/$/, '') : '';
+    const url = `${origin}/t/${freshToken}`;
+
+    return {
+      table: updatedTable,
+      token: freshToken,
       url,
     };
   }
