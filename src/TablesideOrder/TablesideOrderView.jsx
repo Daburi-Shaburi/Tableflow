@@ -2,6 +2,10 @@
 
 import { supabase } from '../lib/supabase/client';
 import { useState, useMemo, useEffect, useRef } from 'react';
+import {
+  calculateOvertimePenalty,
+  DEFAULT_DINING_LIMIT_MINUTES,
+} from '../lib/overtimePenalty';
 import './order.css';
 import './order-responsive.css';
 
@@ -44,6 +48,7 @@ export default function TablesideOrderView({
   timerState = 'normal',
   warningMinutes = 15,
   table = null,
+  effectiveNow = null,
   isClosed = false,
   billingOutRequested = false,
   menu = [],
@@ -152,7 +157,19 @@ export default function TablesideOrderView({
     );
   }, [completedItems]);
 
-  const billOutGrandTotal = initialOrderTotal + completedOrdersTotal;
+  const overtimePenalty = useMemo(() => {
+    return calculateOvertimePenalty({
+      startTime: table?.start_time,
+      endTime: effectiveNow ?? table?.billing_out_at ?? undefined,
+      limitMinutes:
+        Number(table?.dining_time_limit) > 0
+          ? Number(table.dining_time_limit)
+          : DEFAULT_DINING_LIMIT_MINUTES,
+      pax: Number(paxCount) || 0,
+    });
+  }, [table, effectiveNow, paxCount]);
+
+  const billOutGrandTotal = initialOrderTotal + completedOrdersTotal + overtimePenalty.totalPenalty;
 
   // Handle Place Order
   const handleSendOrder = async () => {
@@ -794,6 +811,16 @@ export default function TablesideOrderView({
                           </div>
                         );
                       })}
+                      {overtimePenalty.lineItems.map((penalty) => (
+                        <div key={penalty.key} className="orders-row orders-row--item orders-row--bill">
+                          <div className="item-cell">
+                            <div className="item-cell-name">{penalty.name}</div>
+                          </div>
+                          <span className="cell-center">{penalty.quantity}</span>
+                          <div>{formatPeso(penalty.unitPrice)}</div>
+                          <div><strong>{formatPeso(penalty.subtotal)}</strong></div>
+                        </div>
+                      ))}
                     </div>
 
                     <div className="total-box">

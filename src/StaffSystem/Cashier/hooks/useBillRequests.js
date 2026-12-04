@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../FrontDesk/lib/supabase/client';
+import { parseUtcTimestamp } from '../../../lib/manilaDate';
+import {
+  calculateOvertimePenalty,
+  DEFAULT_DINING_LIMIT_MINUTES,
+} from '../../../lib/overtimePenalty';
 
 // "UNLTD 199" = unlimited grill base for PHP 199 per person, plus any paid orders.
 export const PRICE_PER_PAX = 199;
@@ -92,9 +97,20 @@ async function fetchBillsList() {
     const q = g.queueId ? queues[g.queueId] : null;
     const pax = q?.pax ?? g.tables.reduce((sum, t) => sum + (t.capacity || 0), 0);
     const starts = g.tables
-      .map((t) => (t.start_time ? new Date(t.start_time).getTime() : null))
+      .map((t) => (t.start_time ? parseUtcTimestamp(t.start_time)?.getTime() : null))
       .filter(Boolean);
     const seatedAt = starts.length ? Math.min(...starts) : null;
+    const billingOutTimes = g.tables
+      .map((t) => (t.billing_out_at ? parseUtcTimestamp(t.billing_out_at)?.getTime() : null))
+      .filter(Boolean);
+    const billedAt = billingOutTimes.length ? Math.min(...billingOutTimes) : Date.now();
+    const limitMinutes = Math.max(
+      ...g.tables.map((t) =>
+        Number(t.dining_time_limit) > 0
+          ? Number(t.dining_time_limit)
+          : DEFAULT_DINING_LIMIT_MINUTES
+      )
+    );
 
     let addonsTotal = 0;
     const addonMap = new Map();
@@ -141,6 +157,12 @@ async function fetchBillsList() {
     }
 
     const baseTotal = pax * PRICE_PER_PAX;
+    const overtime = calculateOvertimePenalty({
+      startTime: seatedAt,
+      endTime: billedAt,
+      limitMinutes,
+      pax,
+    });
     return {
       ...g,
       queueNumber: q?.queue_number ?? null,
@@ -152,10 +174,12 @@ async function fetchBillsList() {
       })(),
       pax,
       seatedAt,
+      billedAt,
       baseTotal,
       addonsTotal,
       addonItems: [...addonMap.values()],
-      total: baseTotal + addonsTotal,
+      overtime,
+      total: baseTotal + addonsTotal + overtime.totalPenalty,
     };
   });
 

@@ -124,6 +124,12 @@ function ReceiptContent({ receipt, paper = 80 }) {
               <span>{formatPeso(receipt.addonsTotal)}</span>
             </div>
           )}
+      {(receipt.overtime?.lineItems || []).map((it) => (
+        <div className="th-row" key={it.key}>
+          <span>{it.quantity} x {it.name}</span>
+          <span>{formatPeso(it.subtotal)}</span>
+        </div>
+      ))}
 
       <div className="th-hr" />
       <div className="th-row th-bold th-big"><span>TOTAL</span><span>{formatPeso(receipt.total)}</span></div>
@@ -397,6 +403,12 @@ function closeAll() {
                   <span>{formatPeso(selectedBill.baseTotal)}</span>
                 </div>
                 <AddonRows items={selectedBill.addonItems} total={selectedBill.addonsTotal} />
+                {(selectedBill.overtime?.lineItems || []).map((it) => (
+                  <div className="pay-row" key={it.key}>
+                    <span>{it.quantity} × {it.name}</span>
+                    <span>{formatPeso(it.subtotal)}</span>
+                  </div>
+                ))}
                 <div className="pay-row">
                   <span>Payment method</span>
                   <span>{selectedBill.paymentMethod || 'Cash'}</span>
