@@ -6,7 +6,7 @@ import TablesideOrderView from '../../../TablesideOrder/TablesideOrderView';
 import TableSession from '../../../lib/tableside/models/TableSession';
 import { parseUtcTimestamp } from '../../../lib/manilaDate';
 
-const WARNING_MINUTES = 15;
+const WARNING_MINUTES = 10;
 const DEFAULT_LIMIT_MINUTES = 120;
 
 function formatRemaining(ms) {
@@ -621,7 +621,7 @@ export default function CustomerTablesidePage({ params }) {
   const limitMin =
     tableData.table.dining_time_limit > 0
       ? tableData.table.dining_time_limit
-      : DEFAULT_LIMIT_MINUTES;
+      : tableData.billingConfig?.dining_limit_minutes || DEFAULT_LIMIT_MINUTES;
   const startDate = parseUtcTimestamp(tableData.table.start_time);
   const pausedDate = tableData.table.billing_out_ping
     ? parseUtcTimestamp(tableData.table.billing_out_at)
@@ -648,8 +648,9 @@ export default function CustomerTablesidePage({ params }) {
         timerState={timerState}
         warningMinutes={warningMinutes}
         table={tableData.table}
+        billingConfig={tableData.billingConfig}
         effectiveNow={effectiveNow}
-        isClosed={remainingMs <= 0}
+        isClosed={false}
         billingOutRequested={Boolean(tableData.table.billing_out_ping)}
         menu={tableData.menu || []}
         orders={orders}

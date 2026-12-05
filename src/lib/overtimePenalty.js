@@ -1,9 +1,71 @@
 import { parseUtcTimestamp } from './manilaDate';
 
+export const DEFAULT_BASE_PAX_PRICE = 199;
 export const DEFAULT_DINING_LIMIT_MINUTES = 120;
 export const DEFAULT_OVERTIME_PENALTY = 200;
 export const DEFAULT_OVERTIME_INTERVAL_PENALTY = 50;
 export const DEFAULT_OVERTIME_INTERVAL_MINUTES = 30;
+
+export const DEFAULT_BILLING_CONFIG = {
+  base_pax_price: DEFAULT_BASE_PAX_PRICE,
+  dining_limit_minutes: DEFAULT_DINING_LIMIT_MINUTES,
+  overtime_penalty: DEFAULT_OVERTIME_PENALTY,
+  overtime_interval_penalty: DEFAULT_OVERTIME_INTERVAL_PENALTY,
+  overtime_interval_minutes: DEFAULT_OVERTIME_INTERVAL_MINUTES,
+};
+
+export function normalizeBillingConfig(row) {
+  if (!row) return { ...DEFAULT_BILLING_CONFIG };
+  const basePax = Number(row.base_pax_price);
+  const diningLimit = Number(row.dining_limit_minutes);
+  const overtimeBase = Number(row.overtime_penalty);
+  const overtimeInterval = Number(row.overtime_interval_penalty);
+  const intervalMins = Number(row.overtime_interval_minutes);
+
+  return {
+    base_pax_price:
+      Number.isFinite(basePax) && basePax >= 0 ? basePax : DEFAULT_BASE_PAX_PRICE,
+    dining_limit_minutes:
+      Number.isFinite(diningLimit) && diningLimit > 0
+        ? diningLimit
+        : DEFAULT_DINING_LIMIT_MINUTES,
+    overtime_penalty:
+      Number.isFinite(overtimeBase) && overtimeBase >= 0
+        ? overtimeBase
+        : DEFAULT_OVERTIME_PENALTY,
+    overtime_interval_penalty:
+      Number.isFinite(overtimeInterval) && overtimeInterval >= 0
+        ? overtimeInterval
+        : DEFAULT_OVERTIME_INTERVAL_PENALTY,
+    overtime_interval_minutes:
+      Number.isFinite(intervalMins) && intervalMins > 0
+        ? intervalMins
+        : DEFAULT_OVERTIME_INTERVAL_MINUTES,
+  };
+}
+
+export async function fetchBillingConfig(supabaseClient) {
+  if (!supabaseClient) return { ...DEFAULT_BILLING_CONFIG };
+  try {
+    const { data, error } = await supabaseClient
+      .from('tbl_BillingConfig')
+      .select(
+        'base_pax_price, dining_limit_minutes, overtime_penalty, overtime_interval_penalty, overtime_interval_minutes'
+      )
+      .eq('config_id', 1)
+      .maybeSingle();
+
+    if (error) {
+      console.warn('fetchBillingConfig fallback to defaults:', error.message);
+      return { ...DEFAULT_BILLING_CONFIG };
+    }
+
+    return normalizeBillingConfig(data);
+  } catch (err) {
+    console.warn('fetchBillingConfig exception, using defaults:', err);
+    return { ...DEFAULT_BILLING_CONFIG };
+  }
+}
 
 function toEpochMs(value) {
   if (typeof value === 'number') {

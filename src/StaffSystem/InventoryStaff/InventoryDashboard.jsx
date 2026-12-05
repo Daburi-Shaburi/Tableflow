@@ -26,14 +26,66 @@ const DEFAULT_CATEGORIES = [
 ];
 
 const REASON_OPTIONS = {
-  in: ['Returned to stock', 'Other'],
+  in: ['Returned to Stock', 'Other'],
   out: ['Used in kitchen', 'Spoiled / expired', 'Damaged / wasted', 'Other'],
-  set: ['Stock count correction', 'Other'],
+  set: ['Stock Correction', 'Other'],
 };
 
-const EMPTY_BATCH_FORM = { inventoryId: '', unit: '', qty: '', expiry: '' };
-const EMPTY_NEW_ITEM_FORM = { itemName: '', category: '', unit: 'pcs', qty: '', expiry: '' };
-const EMPTY_UPDATE = { mode: 'in', qty: '', reason: '', note: '' };
+const DEFAULT_REASON_BY_MODE = {
+  out: 'Used in kitchen',
+  in: 'Returned to Stock',
+  set: 'Stock Correction',
+};
+
+const EMPTY_BATCH_FORM = { inventoryId: '', unit: '', inputUnit: '', qty: '', expiry: '' };
+const EMPTY_NEW_ITEM_FORM = { itemName: '', category: '', unit: '', qty: '', expiry: '' };
+const EMPTY_UPDATE = {
+  mode: 'out',
+  qty: '',
+  unit: '',
+  reason: DEFAULT_REASON_BY_MODE.out,
+  note: '',
+};
+
+const UNIT_CONVERSIONS = {
+  kg: [
+    { unit: 'kg', factor: 1 },
+    { unit: 'g', factor: 0.001 },
+  ],
+  g: [
+    { unit: 'g', factor: 1 },
+    { unit: 'kg', factor: 1000 },
+  ],
+  L: [
+    { unit: 'L', factor: 1 },
+    { unit: 'mL', factor: 0.001 },
+  ],
+  mL: [
+    { unit: 'mL', factor: 1 },
+    { unit: 'L', factor: 1000 },
+  ],
+};
+
+function getConvertibleUnits(baseUnit) {
+  const key = String(baseUnit || '').trim();
+  return UNIT_CONVERSIONS[key] || [{ unit: key || 'pcs', factor: 1 }];
+}
+
+function convertToBaseUnit(amount, inputUnit, baseUnit) {
+  const n = Number(amount);
+  if (!Number.isFinite(n)) return NaN;
+  const options = getConvertibleUnits(baseUnit);
+  const match = options.find((opt) => opt.unit === inputUnit) || options[0];
+  return Number((n * match.factor).toFixed(4));
+}
+
+function convertFromBaseUnit(baseAmount, targetUnit, baseUnit) {
+  const n = Number(baseAmount);
+  if (!Number.isFinite(n)) return NaN;
+  const options = getConvertibleUnits(baseUnit);
+  const match = options.find((opt) => opt.unit === targetUnit) || options[0];
+  return Number((n / match.factor).toFixed(4));
+}
 
 function getStatus(qty, threshold) {
   const q = Number(qty);
@@ -51,7 +103,7 @@ function getStatusKey(status) {
 function formatNum(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return '0';
-  return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
+  return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3)));
 }
 
 function formatDateShort(dateStr) {
@@ -423,7 +475,12 @@ export default function InventoryDashboard({ user, onLogout }) {
   const openUpdateModal = (item, batch = null) => {
     setUpdateTarget(item);
     setUpdateBatch(batch);
-    setUpdateForm(EMPTY_UPDATE);
+    setUpdateForm({
+      ...EMPTY_UPDATE,
+      mode: 'out',
+      reason: DEFAULT_REASON_BY_MODE.out,
+      unit: item?.unit || 'pcs',
+    });
     setUpdateError('');
   };
 
@@ -431,19 +488,21 @@ export default function InventoryDashboard({ user, onLogout }) {
     setUpdateForm((prev) => ({
       ...prev,
       mode,
-      reason: '',
+      reason: DEFAULT_REASON_BY_MODE[mode] || '',
       note: '',
     }));
     setUpdateError('');
   };
 
   const updatePreview = useMemo(() => {
-    if (!updateTarget) return { valid: false, value: null, invalidMessage: '' };
-    if (updateForm.qty === '') return { valid: false, value: null, invalidMessage: '' };
+    if (!updateTarget) return { valid: false, value: null, baseAmount: null, invalidMessage: '' };
+    if (updateForm.qty === '') return { valid: false, value: null, baseAmount: null, invalidMessage: '' };
 
-    const amount = Number(updateForm.qty);
+    const baseUnit = updateTarget.unit || 'pcs';
+    const inputUnit = updateForm.unit || baseUnit;
+    const amount = convertToBaseUnit(updateForm.qty, inputUnit, baseUnit);
     if (!Number.isFinite(amount)) {
-      return { valid: false, value: null, invalidMessage: 'Enter a valid number.' };
+      return { valid: false, value: null, baseAmount: null, invalidMessage: 'Enter a valid number.' };
     }
 
     const current = updateBatch
@@ -451,31 +510,33 @@ export default function InventoryDashboard({ user, onLogout }) {
       : Number(updateTarget.quantity) || 0;
     if (updateForm.mode === 'in') {
       if (amount <= 0) {
-        return { valid: false, value: null, invalidMessage: 'Amount must be greater than 0.' };
+        return { valid: false, value: null, baseAmount: null, invalidMessage: 'Amount must be greater than 0.' };
       }
-      return { valid: true, value: Number((current + amount).toFixed(4)), invalidMessage: '' };
+      return { valid: true, value: Number((current + amount).toFixed(4)), baseAmount: amount, invalidMessage: '' };
     }
 
     if (updateForm.mode === 'out') {
-      if (amount <= 0) {
-        return { valid: false, value: null, invalidMessage: 'Amount must be greater than 0.' };
-      }
-      const next = Number((current - amount).toFixed(4));
-      if (next < 0) {
+      if (current <= 0) {
         return {
           valid: false,
-          value: next,
-          invalidMessage: updateBatch ? 'Exceeds batch stock' : 'Exceeds current stock',
+          value: null,
+          baseAmount: null,
+          invalidMessage: 'No stock remaining.',
         };
       }
-      return { valid: true, value: next, invalidMessage: '' };
+      if (amount <= 0) {
+        return { valid: false, value: null, baseAmount: null, invalidMessage: 'Amount must be greater than 0.' };
+      }
+      const clampedBase = Math.min(amount, current);
+      const next = Number(Math.max(0, current - clampedBase).toFixed(4));
+      return { valid: true, value: next, baseAmount: Number(clampedBase.toFixed(4)), invalidMessage: '' };
     }
 
     if (amount < 0) {
-      return { valid: false, value: null, invalidMessage: 'Count cannot be negative.' };
+      return { valid: false, value: null, baseAmount: null, invalidMessage: 'Count cannot be negative.' };
     }
-    return { valid: true, value: Number(amount.toFixed(4)), invalidMessage: '' };
-  }, [updateTarget, updateBatch, updateForm.qty, updateForm.mode]);
+    return { valid: true, value: Number(amount.toFixed(4)), baseAmount: amount, invalidMessage: '' };
+  }, [updateTarget, updateBatch, updateForm.qty, updateForm.unit, updateForm.mode]);
 
   const handleConfirmUpdateStock = async (e) => {
     e.preventDefault();
@@ -504,7 +565,7 @@ export default function InventoryDashboard({ user, onLogout }) {
         headers: staffHeaders,
         body: JSON.stringify({
           mode: updateForm.mode,
-          quantity: Number(updateForm.qty),
+          quantity: updatePreview.baseAmount ?? Number(updateForm.qty),
           reason: updateForm.reason,
           note: updateForm.note.trim(),
           batchId: updateBatch?.batch_id || null,
@@ -572,6 +633,7 @@ export default function InventoryDashboard({ user, onLogout }) {
       if (field === 'inventoryId') {
         const matched = inventory.find((item) => String(item.inventory_id) === String(value));
         next.unit = matched?.unit || '';
+        next.inputUnit = matched?.unit || '';
       }
       return next;
     });
@@ -587,7 +649,8 @@ export default function InventoryDashboard({ user, onLogout }) {
     const next = {};
     if (!form.inventoryId) next.inventoryId = 'Select an existing inventory item.';
 
-    const qty = Number(form.qty);
+    const baseUnit = selectedBatchItem?.unit || form.unit || 'pcs';
+    const qty = convertToBaseUnit(form.qty, form.inputUnit || baseUnit, baseUnit);
     if (!form.qty) next.qty = 'Enter the initial stock.';
     else if (!Number.isFinite(qty) || qty <= 0) next.qty = 'Stock must be greater than 0.';
 
@@ -605,13 +668,15 @@ export default function InventoryDashboard({ user, onLogout }) {
 
     setSubmitting(true);
     try {
+      const baseUnit = selectedBatchItem?.unit || form.unit || 'pcs';
+      const convertedQty = convertToBaseUnit(form.qty, form.inputUnit || baseUnit, baseUnit);
       const res = await fetch('/api/inventory', {
         method: 'POST',
         headers: staffHeaders,
         body: JSON.stringify({
           action: 'add_batch',
           inventoryId: Number(form.inventoryId),
-          quantity: Number(form.qty),
+          quantity: convertedQty,
           expiry: form.expiry || null,
         }),
       });
@@ -1175,7 +1240,7 @@ export default function InventoryDashboard({ user, onLogout }) {
                                 onClick={() => openViewBatchesModal(item)}
                               >
                                 <svg className="icon"><use href="#icon-layers" /></svg>
-                                View Batches
+                                Batches
                               </button>
                               <button
                                 type="button"
@@ -1183,7 +1248,7 @@ export default function InventoryDashboard({ user, onLogout }) {
                                 onClick={() => openUpdateModal(item)}
                               >
                                 <svg className="icon"><use href="#icon-edit" /></svg>
-                                Update stock
+                                Update Stock
                               </button>
                               <button
                                 type="button"
@@ -1334,21 +1399,46 @@ export default function InventoryDashboard({ user, onLogout }) {
                 <div className="form-grid">
                   <div className={`field field--half ${errors.qty ? 'field--invalid' : ''}`.trim()} data-field="qty">
                     <label htmlFor="add-qty">Initial Stock</label>
-                    <div className="input-wrap">
-                      <svg className="icon input-icon"><use href="#icon-hash" /></svg>
-                      <input
-                        className="input has-icon"
-                        type="text"
-                        id="add-qty"
-                        inputMode="decimal"
-                        maxLength={9}
-                        placeholder="e.g. 50"
-                        aria-invalid={Boolean(errors.qty)}
-                        value={form.qty}
-                        onChange={(e) => updateField('qty', sanitizeDecimalInput(e.target.value))}
-                      />
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <div className="input-wrap" style={{ flex: 1 }}>
+                        <svg className="icon input-icon"><use href="#icon-hash" /></svg>
+                        <input
+                          className="input has-icon"
+                          type="text"
+                          id="add-qty"
+                          inputMode="decimal"
+                          maxLength={9}
+                          placeholder="e.g. 50"
+                          aria-invalid={Boolean(errors.qty)}
+                          value={form.qty}
+                          onChange={(e) => updateField('qty', sanitizeDecimalInput(e.target.value))}
+                        />
+                      </div>
+                      {selectedBatchItem && getConvertibleUnits(selectedBatchItem.unit).length > 1 && (
+                        <select
+                          className="select"
+                          aria-label="Input unit"
+                          style={{ width: '96px', flex: 'none' }}
+                          value={form.inputUnit || selectedBatchItem.unit || 'pcs'}
+                          onChange={(e) => updateField('inputUnit', e.target.value)}
+                        >
+                          {getConvertibleUnits(selectedBatchItem.unit).map((opt) => (
+                            <option key={opt.unit} value={opt.unit}>
+                              {opt.unit}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
-                    <p className="field-hint">Quantity received for this batch.</p>
+                    <p className="field-hint">
+                      {selectedBatchItem &&
+                      form.qty &&
+                      form.inputUnit &&
+                      form.inputUnit !== selectedBatchItem.unit &&
+                      Number.isFinite(Number(form.qty))
+                        ? `= ${formatNum(convertToBaseUnit(form.qty, form.inputUnit, selectedBatchItem.unit))} ${selectedBatchItem.unit} (stored in ${selectedBatchItem.unit}).`
+                        : 'Quantity received for this batch.'}
+                    </p>
                     {errors.qty && <p className="field-error" role="alert">{errors.qty}</p>}
                   </div>
                   <div className={`field field--half ${errors.expiry ? 'field--invalid' : ''}`.trim()} data-field="expiry">
@@ -1454,7 +1544,7 @@ export default function InventoryDashboard({ user, onLogout }) {
                         value={newItemForm.unit}
                         onChange={(e) => updateNewItemField('unit', e.target.value)}
                       >
-                        <option value="">Select unit</option>
+                        <option value="">Select Unit</option>
                         {UNIT_OPTIONS.map((u) => (
                           <option key={u} value={u}>{u}</option>
                         ))}
@@ -1762,7 +1852,7 @@ export default function InventoryDashboard({ user, onLogout }) {
                             onClick={() => openUpdateModal(activeBatchesItem, batch)}
                           >
                             <svg className="icon"><use href="#icon-edit" /></svg>
-                            Update stock
+                            Update Stock
                           </button>
                         </div>
                       </div>
@@ -1855,22 +1945,22 @@ export default function InventoryDashboard({ user, onLogout }) {
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={updateForm.mode === 'in'}
-                  className={`segmented-btn ${updateForm.mode === 'in' ? 'is-active' : ''}`}
-                  onClick={() => handleUpdateModeChange('in')}
-                >
-                  <svg className="icon"><use href="#icon-arrow-down" /></svg>
-                  Stock in
-                </button>
-                <button
-                  type="button"
-                  role="tab"
                   aria-selected={updateForm.mode === 'out'}
                   className={`segmented-btn ${updateForm.mode === 'out' ? 'is-active' : ''}`}
                   onClick={() => handleUpdateModeChange('out')}
                 >
                   <svg className="icon"><use href="#icon-arrow-up" /></svg>
                   Stock out
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={updateForm.mode === 'in'}
+                  className={`segmented-btn ${updateForm.mode === 'in' ? 'is-active' : ''}`}
+                  onClick={() => handleUpdateModeChange('in')}
+                >
+                  <svg className="icon"><use href="#icon-arrow-down" /></svg>
+                  Stock in
                 </button>
                 <button
                   type="button"
@@ -1893,27 +1983,68 @@ export default function InventoryDashboard({ user, onLogout }) {
                       ? 'Quantity to Remove'
                       : 'New Stock Count'}
                 </label>
-                <div className="input-wrap">
-                  <svg className="icon input-icon"><use href="#icon-hash" /></svg>
-                  <input
-                    className="input has-icon"
-                    type="text"
-                    id="update-qty"
-                    inputMode="decimal"
-                    maxLength={9}
-                    placeholder="0"
-                    autoFocus
-                    disabled={updatingStock}
-                    value={updateForm.qty}
-                    onChange={(e) => {
-                      setUpdateForm((prev) => ({
-                        ...prev,
-                        qty: sanitizeDecimalInput(e.target.value),
-                      }));
-                      if (updateError) setUpdateError('');
-                    }}
-                  />
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <div className="input-wrap" style={{ flex: 1 }}>
+                    <svg className="icon input-icon"><use href="#icon-hash" /></svg>
+                    <input
+                      className="input has-icon"
+                      type="text"
+                      id="update-qty"
+                      inputMode="decimal"
+                      maxLength={9}
+                      placeholder="0"
+                      autoFocus
+                      disabled={updatingStock}
+                      value={updateForm.qty}
+                      onChange={(e) => {
+                        let nextQty = sanitizeDecimalInput(e.target.value);
+                        if (updateForm.mode === 'out' && nextQty !== '') {
+                          const baseUnit = updateTarget.unit || 'pcs';
+                          const inputUnit = updateForm.unit || baseUnit;
+                          const maxBase = updateBatch
+                            ? Number(updateBatch.remaining_quantity) || 0
+                            : Number(updateTarget.quantity) || 0;
+                          const converted = convertToBaseUnit(nextQty, inputUnit, baseUnit);
+                          if (maxBase > 0 && Number.isFinite(converted) && converted > maxBase) {
+                            nextQty = formatNum(convertFromBaseUnit(maxBase, inputUnit, baseUnit));
+                          }
+                        }
+                        setUpdateForm((prev) => ({
+                          ...prev,
+                          qty: nextQty,
+                        }));
+                        if (updateError) setUpdateError('');
+                      }}
+                    />
+                  </div>
+                  {getConvertibleUnits(updateTarget.unit).length > 1 && (
+                    <select
+                      className="select"
+                      aria-label="Quantity unit"
+                      style={{ width: '96px', flex: 'none' }}
+                      disabled={updatingStock}
+                      value={updateForm.unit || updateTarget.unit || 'pcs'}
+                      onChange={(e) => {
+                        setUpdateForm((prev) => ({ ...prev, unit: e.target.value }));
+                        if (updateError) setUpdateError('');
+                      }}
+                    >
+                      {getConvertibleUnits(updateTarget.unit).map((opt) => (
+                        <option key={opt.unit} value={opt.unit}>
+                          {opt.unit}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
+                {updatePreview.valid &&
+                  updateForm.unit &&
+                  updateForm.unit !== (updateTarget.unit || 'pcs') && (
+                    <p className="field-hint">
+                      = {formatNum(updatePreview.baseAmount)} {updateTarget.unit || 'pcs'} (New stock:{' '}
+                      {formatNum(updatePreview.value)} {updateTarget.unit || 'pcs'})
+                    </p>
+                  )}
               </div>
 
               {/* Reason Select & Optional Note */}
@@ -1927,39 +2058,42 @@ export default function InventoryDashboard({ user, onLogout }) {
                     disabled={updatingStock}
                     value={updateForm.reason}
                     onChange={(e) => {
-                      setUpdateForm((prev) => ({ ...prev, reason: e.target.value }));
+                      const nextReason = e.target.value;
+                      setUpdateForm((prev) => ({
+                        ...prev,
+                        reason: nextReason,
+                        note: nextReason === 'Other' ? prev.note : '',
+                      }));
                       if (updateError) setUpdateError('');
                     }}
                   >
                     <option value="">Select Reason</option>
                     {REASON_OPTIONS[updateForm.mode].map((reason) => (
                       <option key={reason} value={reason}>
-                        {reason}
+                        {reason === 'Other' ? 'Others' : reason}
                       </option>
                     ))}
                   </select>
                 </div>
 
-                <div className="input-wrap" style={{ marginTop: '6px' }}>
-                  <svg className="icon input-icon"><use href="#icon-edit" /></svg>
-                  <input
-                    className="input has-icon"
-                    type="text"
-                    id="update-note"
-                    maxLength={120}
-                    placeholder={
-                      updateForm.reason === 'Other'
-                        ? 'Enter reason details (required)'
-                        : 'e.g. Delivery from supplier, invoice no. 1042'
-                    }
-                    disabled={updatingStock}
-                    value={updateForm.note}
-                    onChange={(e) => {
-                      setUpdateForm((prev) => ({ ...prev, note: e.target.value }));
-                      if (updateError) setUpdateError('');
-                    }}
-                  />
-                </div>
+                {updateForm.reason === 'Other' && (
+                  <div className="input-wrap" style={{ marginTop: '6px' }}>
+                    <svg className="icon input-icon"><use href="#icon-edit" /></svg>
+                    <input
+                      className="input has-icon"
+                      type="text"
+                      id="update-note"
+                      maxLength={120}
+                      placeholder="Enter reason details (required)"
+                      disabled={updatingStock}
+                      value={updateForm.note}
+                      onChange={(e) => {
+                        setUpdateForm((prev) => ({ ...prev, note: e.target.value }));
+                        if (updateError) setUpdateError('');
+                      }}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Live New Stock Preview */}

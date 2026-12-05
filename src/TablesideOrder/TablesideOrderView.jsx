@@ -4,16 +4,15 @@ import { supabase } from '../lib/supabase/client';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   calculateOvertimePenalty,
-  DEFAULT_DINING_LIMIT_MINUTES,
+  DEFAULT_BILLING_CONFIG,
 } from '../lib/overtimePenalty';
 import './order.css';
 import './order-responsive.css';
 
 const DEFAULT_CATEGORIES = [
   { id: 'All', label: 'All', icon: '#icon-grid' },
-  { id: 'Meat', label: 'Meat', icon: '#icon-flame' },
-  { id: 'Drinks', label: 'Drinks', icon: '#icon-drink' },
   { id: 'Sides', label: 'Sides', icon: '#icon-sides' },
+  { id: 'Drinks', label: 'Drinks', icon: '#icon-drink' },
   { id: 'Desserts', label: 'Desserts', icon: '#icon-dessert' },
 ];
 
@@ -46,8 +45,9 @@ export default function TablesideOrderView({
   paxCount = 5,
   remainingTime = '2:00:00',
   timerState = 'normal',
-  warningMinutes = 15,
+  warningMinutes: _warningMinutes = 10,
   table = null,
+  billingConfig = null,
   effectiveNow = null,
   isClosed = false,
   billingOutRequested = false,
@@ -68,15 +68,34 @@ export default function TablesideOrderView({
   const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'gcash'
   const [paymentProof, setPaymentProof] = useState(null);
   const [uploadingProof, setUploadingProof] = useState(false);
-  const [activeModal, setActiveModal] = useState(null); // null | 'item' | 'time-warning' | 'time-up' | 'assist-ask' | 'assist-done' | 'assist-completed' | 'pay-confirm' | 'thanks' | 'gcash-upload'
-  const [selectedItem, setSelectedItem] = useState(null);
-  const [quantity, setQuantity] = useState(1);
+  const [activeModal, setActiveModal] = useState(null); // null | 'time-warning' | 'time-up' | 'assist-ask' | 'assist-done' | 'assist-completed' | 'pay-confirm' | 'thanks' | 'gcash-upload'
+  const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [assistReason, setAssistReason] = useState(ASSISTANCE_REASONS[0]);
   const [assistCustomReason, setAssistCustomReason] = useState('');
   const [assistError, setAssistError] = useState('');
   const [submittingAssist, setSubmittingAssist] = useState(false);
   const pendingAssistanceIdsRef = useRef(new Set());
+  const shownWarningRef = useRef(false);
+  const shownOvertimeRef = useRef(false);
+
+  // Trigger 10-minute warning and overtime penalty pop-ups once per threshold
+  useEffect(() => {
+    if (billingOutRequested) return;
+    if (timerState === 'normal') {
+      shownWarningRef.current = false;
+      shownOvertimeRef.current = false;
+      return;
+    }
+    if (timerState === 'warning' && !shownWarningRef.current) {
+      shownWarningRef.current = true;
+      setActiveModal('time-warning');
+    } else if (timerState === 'over' && !shownOvertimeRef.current) {
+      shownWarningRef.current = true;
+      shownOvertimeRef.current = true;
+      setActiveModal('time-up');
+    }
+  }, [timerState, billingOutRequested]);
 
   // Active menu items strictly from DB (no fake placeholder menu)
   const activeMenu = useMemo(() => {
@@ -97,21 +116,13 @@ export default function TablesideOrderView({
     });
   }, [activeMenu, selectedCategory, searchQuery]);
 
-  // Open item modal for quantity selection
-  const handleOpenItemModal = (item) => {
+  // Quick-add item to cart (increments if already present) and open right-side order drawer
+  const handleQuickAddItem = (item) => {
     if (isClosed) return;
-    setSelectedItem(item);
-    setQuantity(1);
-    setActiveModal('item');
-  };
-
-  // Confirm adding item to cart
-  const handleConfirmAddToCart = () => {
-    if (selectedItem && onAddToCart) {
-      onAddToCart(selectedItem, quantity);
+    if (onAddToCart) {
+      onAddToCart(item, 1);
     }
-    setActiveModal(null);
-    setSelectedItem(null);
+    setCartDrawerOpen(true);
   };
 
   // Flatten all submitted order items
@@ -141,6 +152,10 @@ export default function TablesideOrderView({
     return cart.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 1), 0);
   }, [cart]);
 
+  const cartItemCount = useMemo(() => {
+    return cart.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+  }, [cart]);
+
   const ordersTotal = useMemo(() => {
     return submittedItems.reduce(
       (sum, item) => sum + (Number(item.price_at_order || item.price) || 0) * (Number(item.quantity) || 1),
@@ -148,9 +163,9 @@ export default function TablesideOrderView({
     );
   }, [submittedItems]);
 
-  const grandTotal = cartTotal + ordersTotal;
-
-  const initialOrderTotal = (Number(paxCount) || 0) * 199;
+  const activeBillingConfig = billingConfig || DEFAULT_BILLING_CONFIG;
+  const basePaxPrice = Number(activeBillingConfig.base_pax_price) || DEFAULT_BILLING_CONFIG.base_pax_price;
+  const initialOrderTotal = (Number(paxCount) || 0) * basePaxPrice;
 
   const completedOrdersTotal = useMemo(() => {
     return completedItems.reduce(
@@ -166,10 +181,13 @@ export default function TablesideOrderView({
       limitMinutes:
         Number(table?.dining_time_limit) > 0
           ? Number(table.dining_time_limit)
-          : DEFAULT_DINING_LIMIT_MINUTES,
+          : activeBillingConfig.dining_limit_minutes,
       pax: Number(paxCount) || 0,
+      basePenalty: activeBillingConfig.overtime_penalty,
+      intervalPenalty: activeBillingConfig.overtime_interval_penalty,
+      intervalMinutes: activeBillingConfig.overtime_interval_minutes,
     });
-  }, [table, effectiveNow, paxCount]);
+  }, [table, activeBillingConfig, effectiveNow, paxCount]);
 
   const billOutGrandTotal = initialOrderTotal + completedOrdersTotal + overtimePenalty.totalPenalty;
 
@@ -184,7 +202,10 @@ export default function TablesideOrderView({
     setSubmittingOrder(true);
     try {
       if (onPlaceOrder) {
-        await onPlaceOrder();
+        const ok = await onPlaceOrder();
+        if (ok !== false) {
+          setCartDrawerOpen(false);
+        }
       }
     } finally {
       setSubmittingOrder(false);
@@ -486,7 +507,7 @@ export default function TablesideOrderView({
         </symbol>
       </svg>
 
-      <div className="app">
+      <div className={`app ${cartDrawerOpen ? 'app--drawer-open' : ''}`}>
         {/* TOP BAR */}
         <header className="topbar">
           <div className="brand">
@@ -557,30 +578,12 @@ export default function TablesideOrderView({
               type="button"
               className={`nav-button ${activeNav === 'orders' ? 'nav-button--active' : ''}`}
               data-nav="orders"
-              style={{ position: 'relative' }}
               onClick={() => setActiveNav('orders')}
             >
               <svg className="icon">
                 <use href="#icon-cart" />
               </svg>
               <span>My Orders</span>
-              {cart.length > 0 && (
-                <span
-                  style={{
-                    position: 'absolute',
-                    top: '8px',
-                    right: '12px',
-                    background: '#f06a2e',
-                    color: '#fff',
-                    borderRadius: '999px',
-                    fontSize: '0.72rem',
-                    padding: '2px 6px',
-                    fontWeight: 700,
-                  }}
-                >
-                  {cart.reduce((sum, i) => sum + i.quantity, 0)}
-                </span>
-              )}
             </button>
 
             <button
@@ -656,7 +659,7 @@ export default function TablesideOrderView({
                   <div
                     key={item.menu_item_id}
                     className="menu-card"
-                    onClick={() => handleOpenItemModal(item)}
+                    onClick={() => handleQuickAddItem(item)}
                   >
                     <div className="item-image item-image--card">
                       {item.image ? (
@@ -673,11 +676,11 @@ export default function TablesideOrderView({
                       <button
                         type="button"
                         className="add-button"
-                        aria-label={`Add ${item.item_name} to cart`}
+                        aria-label={`Add ${item.item_name} to order`}
                         disabled={isClosed}
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleOpenItemModal(item);
+                          handleQuickAddItem(item);
                         }}
                       >
                         <svg className="icon">
@@ -696,99 +699,18 @@ export default function TablesideOrderView({
               )}
             </section>
 
-            {/* VIEW 2: MY ORDERS & CART */}
+            {/* VIEW 2: MY ORDERS */}
             <section className="view" id="view-orders" hidden={activeNav !== 'orders'}>
               <div className="panel">
                 <h2 className="panel-title">
                   <svg className="icon icon--large">
                     <use href="#icon-cart" />
                   </svg>
-                  My Orders &amp; Cart
+                  My Orders
                 </h2>
 
-                {/* 1. Unsubmitted Cart Items (Requirement 6) */}
-                {cart.length > 0 && (
-                  <div style={{ marginBottom: '28px' }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        marginBottom: '10px',
-                      }}
-                    >
-                      <h3 style={{ fontSize: '1.1rem', color: '#6b2116', fontWeight: 700 }}>
-                        🛒 Cart Items (Ready to Order)
-                      </h3>
-                      <button
-                        type="button"
-                        className="button button--primary"
-                        onClick={handleSendOrder}
-                        disabled={submittingOrder || isClosed}
-                        style={{ padding: '8px 20px', minHeight: '38px', fontSize: '0.92rem' }}
-                      >
-                        {submittingOrder ? 'Submitting...' : 'Send Order to Kitchen'}
-                      </button>
-                    </div>
-
-                    <div className="orders-row orders-row--head">
-                      <span>Item</span>
-                      <span className="cell-center">Qty</span>
-                      <span>Status</span>
-                      <span>Price</span>
-                      <span>Total</span>
-                    </div>
-
-                    {cart.map((item) => (
-                      <div key={item.menu_item_id} className="orders-row orders-row--item">
-                        <div className="item-cell">
-                          <div className="item-cell-name">{item.item_name}</div>
-                        </div>
-                        <div className="cell-center" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateCartQuantity?.(item.menu_item_id, item.quantity - 1)}
-                            style={{ width: '24px', height: '24px', borderRadius: '4px', border: '1px solid #ccc', cursor: 'pointer', background: '#fff' }}
-                          >
-                            -
-                          </button>
-                          <span>{item.quantity}</span>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateCartQuantity?.(item.menu_item_id, item.quantity + 1)}
-                            style={{ width: '24px', height: '24px', borderRadius: '4px', border: '1px solid #ccc', cursor: 'pointer', background: '#fff' }}
-                          >
-                            +
-                          </button>
-                        </div>
-                        <div>
-                          <span className="status-label" style={{ background: '#fff3cd', color: '#856404' }}>In Cart</span>
-                        </div>
-                        <div>{formatPeso(item.price)}</div>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <strong>{formatPeso(item.price * item.quantity)}</strong>
-                          <button
-                            type="button"
-                            onClick={() => onRemoveFromCart?.(item.menu_item_id)}
-                            style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', padding: '4px' }}
-                            title="Remove item"
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-
-                    <div className="total-box" style={{ background: '#fffdfa' }}>
-                      <span>Cart Subtotal</span>
-                      <span>{formatPeso(cartTotal)}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* 2. Previously Placed Orders */}
                 <h3 style={{ fontSize: '1.1rem', color: '#2a1a14', fontWeight: 700, marginBottom: '10px' }}>
-                  📋 Sent Orders
+                  📋 Orders Placed
                 </h3>
 
                 <div className="orders-row orders-row--head">
@@ -815,7 +737,7 @@ export default function TablesideOrderView({
                   ))}
                 </div>
 
-                {submittedItems.length === 0 && cart.length === 0 && (
+                {submittedItems.length === 0 && (
                   <p className="empty-message" id="orders-empty">
                     You have not ordered anything yet.
                   </p>
@@ -823,7 +745,7 @@ export default function TablesideOrderView({
 
                 <div className="total-box">
                   <span>Grand Total</span>
-                  <span id="orders-total">{formatPeso(grandTotal)}</span>
+                  <span id="orders-total">{formatPeso(ordersTotal)}</span>
                 </div>
               </div>
             </section>
@@ -858,10 +780,10 @@ export default function TablesideOrderView({
                     <div id="bill-list">
                       <div className="orders-row orders-row--item orders-row--bill">
                         <div className="item-cell">
-                          <div className="item-cell-name">Unlimited 199 Samgyupsal</div>
+                          <div className="item-cell-name">Unlimited {basePaxPrice} Samgyupsal</div>
                         </div>
                         <span className="cell-center">{paxCount}</span>
-                        <div>{formatPeso(199)}</div>
+                        <div>{formatPeso(basePaxPrice)}</div>
                         <div><strong>{formatPeso(initialOrderTotal)}</strong></div>
                       </div>
                       {completedItems.map((item, idx) => {
@@ -970,106 +892,117 @@ export default function TablesideOrderView({
         </div>
       </div>
 
+      {/* RIGHT-SIDE ORDER DRAWER */}
+      <aside
+        className={`order-drawer ${cartDrawerOpen ? 'order-drawer--open' : ''}`}
+        id="order-drawer"
+        aria-label="Current Order"
+        aria-hidden={!cartDrawerOpen}
+      >
+        <div className="order-drawer-head">
+          <div>
+            <h2 className="order-drawer-title">Your Order</h2>
+            <p className="order-drawer-sub">
+              {cartItemCount} {cartItemCount === 1 ? 'item' : 'items'}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="order-drawer-close"
+            aria-label="Close order drawer"
+            onClick={() => setCartDrawerOpen(false)}
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="order-drawer-body">
+          {cart.length === 0 ? (
+            <p className="empty-message" style={{ marginTop: '24px' }}>
+              Tap any menu item to add it to your order.
+            </p>
+          ) : (
+            cart.map((item) => (
+              <div key={item.menu_item_id} className="order-drawer-item">
+                <div className="order-drawer-item-info">
+                  <div className="order-drawer-item-name">{item.item_name}</div>
+                  <div className="order-drawer-item-price">
+                    {formatPeso(item.price)} each
+                  </div>
+                </div>
+                <div className="order-drawer-item-controls">
+                  <div className="order-drawer-stepper">
+                    <button
+                      type="button"
+                      aria-label={`Decrease ${item.item_name} quantity`}
+                      onClick={() =>
+                        onUpdateCartQuantity?.(item.menu_item_id, item.quantity - 1)
+                      }
+                    >
+                      −
+                    </button>
+                    <span>{item.quantity}</span>
+                    <button
+                      type="button"
+                      aria-label={`Increase ${item.item_name} quantity`}
+                      onClick={() =>
+                        onUpdateCartQuantity?.(item.menu_item_id, item.quantity + 1)
+                      }
+                    >
+                      +
+                    </button>
+                  </div>
+                  <div className="order-drawer-item-total">
+                    {formatPeso(item.price * item.quantity)}
+                  </div>
+                  <button
+                    type="button"
+                    className="order-drawer-remove"
+                    aria-label={`Remove ${item.item_name}`}
+                    onClick={() => onRemoveFromCart?.(item.menu_item_id)}
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="order-drawer-foot">
+          <div className="order-drawer-total">
+            <span>Total</span>
+            <strong>{formatPeso(cartTotal)}</strong>
+          </div>
+          <button
+            type="button"
+            className="button button--primary order-drawer-send"
+            disabled={submittingOrder || cart.length === 0 || isClosed}
+            onClick={handleSendOrder}
+          >
+            {submittingOrder ? 'Sending...' : 'Send Order'}
+          </button>
+        </div>
+      </aside>
+
+      {/* FLOATING RE-OPEN DRAWER BUTTON */}
+      {!cartDrawerOpen && cart.length > 0 && (
+        <button
+          type="button"
+          className="order-drawer-fab"
+          id="order-drawer-fab"
+          aria-label={`Open your order (${cartItemCount} ${cartItemCount === 1 ? 'item' : 'items'})`}
+          onClick={() => setCartDrawerOpen(true)}
+        >
+          <svg className="icon">
+            <use href="#icon-cart" />
+          </svg>
+          <span className="order-drawer-fab-badge">{cartItemCount}</span>
+        </button>
+      )}
+
       {/* POP-UPS */}
       <div className="modal-overlay" id="modal-overlay" hidden={!activeModal}>
-        {/* ITEM MODAL */}
-        <section
-          className="modal modal--item"
-          id="modal-item"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="item-modal-name"
-          hidden={activeModal !== 'item'}
-        >
-          <div className="modal-body">
-            <div className="item-preview">
-              <div
-                className="item-image item-image--modal"
-                id="item-modal-image"
-                style={{ margin: '0 auto 12px' }}
-              >
-                {selectedItem?.image ? (
-                  <img src={selectedItem.image} alt={selectedItem.item_name} />
-                ) : (
-                  <span className="item-emoji">
-                    {selectedItem ? getItemEmoji(selectedItem) : '🍲'}
-                  </span>
-                )}
-              </div>
-              <p className="item-preview-name" id="item-modal-name">
-                {selectedItem?.item_name || ''}
-              </p>
-              <p className="item-preview-price" id="item-modal-price">
-                {selectedItem ? formatPeso(selectedItem.price) : ''}
-              </p>
-              {selectedItem?.description && (
-                <p style={{ fontSize: '0.88rem', color: '#8a7468', marginTop: '4px' }}>
-                  {selectedItem.description}
-                </p>
-              )}
-            </div>
-
-            <div className="quantity-row">
-              <span>Quantity:</span>
-              <div className="stepper">
-                <button
-                  type="button"
-                  id="quantity-minus"
-                  aria-label="Decrease quantity"
-                  onClick={() => setQuantity((prev) => Math.max(1, prev - 1))}
-                >
-                  <svg className="icon">
-                    <use href="#icon-minus" />
-                  </svg>
-                </button>
-                <input
-                  type="number"
-                  id="quantity-input"
-                  value={quantity}
-                  min={1}
-                  inputMode="numeric"
-                  aria-label="Quantity"
-                  onChange={(e) =>
-                    setQuantity(Math.max(1, Number(e.target.value) || 1))
-                  }
-                />
-                <button
-                  type="button"
-                  id="quantity-plus"
-                  aria-label="Increase quantity"
-                  onClick={() => setQuantity((prev) => prev + 1)}
-                >
-                  <svg className="icon">
-                    <use href="#icon-plus" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-            <div className="modal-buttons">
-              <button
-                type="button"
-                className="button button--outline"
-                id="item-cancel-button"
-                onClick={() => {
-                  setActiveModal(null);
-                  setSelectedItem(null);
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="button button--primary"
-                id="item-confirm-button"
-                onClick={handleConfirmAddToCart}
-              >
-                Confirm ({formatPeso((selectedItem?.price || 0) * quantity)})
-              </button>
-            </div>
-          </div>
-        </section>
-
         {/* TIME WARNING MODAL */}
         <section
           className="modal"
@@ -1085,14 +1018,10 @@ export default function TablesideOrderView({
               <use href="#icon-clock" />
             </svg>
             <h2 className="modal-title" id="time-warning-title">
-              Your time is almost up
+              10 minutes remaining
             </h2>
             <p className="modal-text">
-              You only have about{' '}
-              <strong id="time-warning-minutes">
-                {warningMinutes} {warningMinutes === 1 ? 'minute' : 'minutes'}
-              </strong>{' '}
-              left. Please place your last orders now. After that, ordering will be closed.
+              To avoid penalties, please bill out before the timer reaches 0
             </p>
             <div className="modal-buttons">
               <button
@@ -1122,11 +1051,10 @@ export default function TablesideOrderView({
               <use href="#icon-clock" />
             </svg>
             <h2 className="modal-title" id="time-up-title">
-              Time&apos;s up!
+              Overtime Penalties Applied
             </h2>
             <p className="modal-text">
-              Your dining time has ended, so you can no longer place orders.
-              Please bill out or ask our staff for help.
+              Further penalties will be applied for every 30 minutes past the limit
             </p>
             <div className="modal-buttons">
               <button
@@ -1342,26 +1270,15 @@ export default function TablesideOrderView({
                 type="button"
                 className="button button--primary"
                 id="pay-confirm-button"
-                onClick={() => {
-
-                  if (
-                    paymentMethod === 'gcash'
-                  ) {
-
-                    setActiveModal(
-                      'gcash-upload'
-                    );
-
-                    return;
+                onClick={async () => {
+                  const ok = onRequestBillOut
+                    ? await onRequestBillOut(paymentMethod)
+                    : true;
+                  if (ok !== false) {
+                    setActiveModal('thanks');
+                  } else {
+                    setActiveModal(null);
                   }
-
-                  onRequestBillOut?.(
-                    'cash'
-                  );
-
-                  setActiveModal(
-                    'thanks'
-                  );
                 }}
               >
                 Confirm

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import Table, { TABLE_STATUS, normalizeTableStatus } from '../models/Table';
 import TableToken from '../models/TableToken';
 import LocalStateStore from './LocalStateStore';
+import { fetchBillingConfig } from '../../overtimePenalty';
 
 /**
  * Data Access Repository: TableRepository
@@ -612,5 +613,12 @@ export default class TableRepository {
     }
 
     return (data || []).map((row) => row.request_id).filter(Boolean);
+  }
+
+  /**
+   * Fetches the active billing & overtime penalty configuration from tbl_BillingConfig.
+   */
+  async getBillingConfig() {
+    return await fetchBillingConfig(this.#supabase);
   }
 }

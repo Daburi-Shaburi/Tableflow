@@ -87,7 +87,8 @@ function AddonRows({ items, total }) {
 
 function ReceiptContent({ receipt, paper = 80 }) {
   if (!receipt) return null;
-  const baseTotal = receipt.baseTotal ?? receipt.pax * PRICE_PER_PAX;
+  const basePaxPrice = receipt.basePaxPrice ?? PRICE_PER_PAX;
+  const baseTotal = receipt.baseTotal ?? receipt.pax * basePaxPrice;
   const items = receipt.addonItems || [];
 
   return (
@@ -108,7 +109,7 @@ function ReceiptContent({ receipt, paper = 80 }) {
 
       <div className="th-hr" />
       <div className="th-row">
-        <span>{receipt.pax} x {formatPeso(PRICE_PER_PAX)}</span>
+        <span>{receipt.pax} x {formatPeso(basePaxPrice)}</span>
         <span>{formatPeso(baseTotal)}</span>
       </div>
       {items.length > 0
@@ -399,7 +400,7 @@ function closeAll() {
                   <span>{formatDuration(selectedBill.seatedAt, now)}</span>
                 </div>
                 <div className="pay-row">
-                  <span>{selectedBill.pax} × {formatPeso(PRICE_PER_PAX)}</span>
+                  <span>{selectedBill.pax} × {formatPeso(selectedBill.basePaxPrice ?? PRICE_PER_PAX)}</span>
                   <span>{formatPeso(selectedBill.baseTotal)}</span>
                 </div>
                 <AddonRows items={selectedBill.addonItems} total={selectedBill.addonsTotal} />
@@ -462,14 +463,7 @@ function closeAll() {
               className="btn primary"
               id="confirmPayBtn"
               type="button"
-              disabled={
-                !selectedBill ||
-                isPaying ||
-                (
-                  selectedBill.paymentMethod?.toLowerCase() === 'gcash' &&
-                  !selectedBill.paymentProofUrl
-                )
-              }
+              disabled={!selectedBill || isPaying}
               onClick={handleConfirmPayment}
             >
               <CashierIcon name="check" />

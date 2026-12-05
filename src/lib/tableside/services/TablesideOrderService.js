@@ -63,11 +63,12 @@ export default class TablesideOrderService {
     }
 
     const activeSessionId = table.getCurrentSessionId();
-    const [menu, categories, orders, queuePax] = await Promise.all([
+    const [menu, categories, orders, queuePax, billingConfig] = await Promise.all([
       this.#menuRepo.getAvailableMenuItems(),
       this.#menuRepo.getMenuCategories(),
       this.#orderRepo.getOrdersBySession(table.getId(), activeSessionId),
       this.#tableRepo.findQueuePax(table.getQueueId()),
+      this.#tableRepo.getBillingConfig(),
     ]);
 
     return {
@@ -79,6 +80,7 @@ export default class TablesideOrderService {
       menu,
       categories,
       orders: orders.map((o) => o.toJSON()),
+      billingConfig,
     };
   }
 

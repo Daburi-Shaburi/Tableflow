@@ -3,7 +3,7 @@ import { supabase } from '../../FrontDesk/lib/supabase/client';
 import { parseUtcTimestamp } from '../../../lib/manilaDate';
 import {
   calculateOvertimePenalty,
-  DEFAULT_DINING_LIMIT_MINUTES,
+  fetchBillingConfig,
 } from '../../../lib/overtimePenalty';
 
 // "UNLTD 199" = unlimited grill base for PHP 199 per person, plus any paid orders.
@@ -33,12 +33,15 @@ export function formatDuration(fromMs, toMs) {
 }
 
 async function fetchBillsList() {
-  // 1. Tables that are billing out
-  const { data: tables, error: tErr } = await supabase
-    .from('tbl_Table')
-    .select('*')
-    .eq('billing_out_ping', true)
-    .order('table_number', { ascending: true });
+  // 1. Tables that are billing out + billing config
+  const [{ data: tables, error: tErr }, billingConfig] = await Promise.all([
+    supabase
+      .from('tbl_Table')
+      .select('*')
+      .eq('billing_out_ping', true)
+      .order('table_number', { ascending: true }),
+    fetchBillingConfig(supabase),
+  ]);
 
   if (tErr) {
     throw new Error(tErr.message);
@@ -115,7 +118,7 @@ async function fetchBillsList() {
       ...g.tables.map((t) =>
         Number(t.dining_time_limit) > 0
           ? Number(t.dining_time_limit)
-          : DEFAULT_DINING_LIMIT_MINUTES
+          : billingConfig.dining_limit_minutes
       )
     );
 
@@ -163,12 +166,16 @@ async function fetchBillsList() {
       }
     }
 
-    const baseTotal = pax * PRICE_PER_PAX;
+    const basePaxPrice = billingConfig.base_pax_price;
+    const baseTotal = pax * basePaxPrice;
     const overtime = calculateOvertimePenalty({
       startTime: seatedAt,
       endTime: billedAt,
       limitMinutes,
       pax,
+      basePenalty: billingConfig.overtime_penalty,
+      intervalPenalty: billingConfig.overtime_interval_penalty,
+      intervalMinutes: billingConfig.overtime_interval_minutes,
     });
     return {
       ...g,
@@ -184,6 +191,7 @@ async function fetchBillsList() {
       pax,
       seatedAt,
       billedAt,
+      basePaxPrice,
       baseTotal,
       addonsTotal,
       addonItems: [...addonMap.values()],
@@ -246,6 +254,9 @@ export default function useBillRequests() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_OrderItem' }, () => {
         if (!ignore) refresh();
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_BillingConfig' }, () => {
+        if (!ignore) refresh();
+      })
       .subscribe();
 
     const poll = setInterval(() => {
@@ -283,24 +294,41 @@ export default function useBillRequests() {
 
     if (data !== null && data !== undefined) {
       try {
-        const res = await fetch('/api/cashier/orders/assign-transaction', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            transactionId: data,
-            tables: (bill.tables || []).map((t) => ({
-              table_id: t.table_id,
-              current_session_id: t.current_session_id ?? null,
-              start_time: t.start_time ?? null,
-            })),
+        const [assignRes, breakdownRes] = await Promise.all([
+          fetch('/api/cashier/orders/assign-transaction', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              transactionId: data,
+              tables: (bill.tables || []).map((t) => ({
+                table_id: t.table_id,
+                current_session_id: t.current_session_id ?? null,
+                start_time: t.start_time ?? null,
+              })),
+            }),
           }),
-        });
-        if (!res.ok) {
-          const errBody = await res.json().catch(() => ({}));
-          console.error('Assign transaction_id to orders failed:', errBody.message || res.status);
+          fetch('/api/cashier/transactions/breakdown', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              transactionId: data,
+              baseTotal: bill.baseTotal ?? 0,
+              addonsTotal: bill.addonsTotal ?? 0,
+              penaltyTotal: bill.overtime?.totalPenalty ?? 0,
+            }),
+          }),
+        ]);
+
+        if (!assignRes.ok) {
+          const errBody = await assignRes.json().catch(() => ({}));
+          console.error('Assign transaction_id to orders failed:', errBody.message || assignRes.status);
+        }
+        if (!breakdownRes.ok) {
+          const errBody = await breakdownRes.json().catch(() => ({}));
+          console.error('Save transaction breakdown failed:', errBody.message || breakdownRes.status);
         }
       } catch (err) {
-        console.error('Assign transaction_id to orders error:', err);
+        console.error('Post-billing updates error:', err);
       }
     }
 
