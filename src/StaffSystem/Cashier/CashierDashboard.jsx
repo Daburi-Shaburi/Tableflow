@@ -413,6 +413,18 @@ function closeAll() {
                 <div className="pay-row">
                   <span>Payment method</span>
                   <span>{selectedBill.paymentMethod || 'Cash'}</span>
+                  {selectedBill?.paymentMethod === 'GCash' &&
+                    !selectedBill?.paymentProofUrl && (
+                      <div
+                        style={{
+                          marginTop: '10px',
+                          color: '#d97706',
+                          fontWeight: 600,
+                        }}
+                      >
+                        Waiting for customer receipt...
+                      </div>
+                    )}
                 </div>
                 {selectedBill?.paymentMethod?.toLowerCase() === 'gcash' &&
                 selectedBill?.paymentProofUrl && (

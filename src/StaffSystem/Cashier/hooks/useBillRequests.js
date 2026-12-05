@@ -257,6 +257,17 @@ export default function useBillRequests() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_BillingConfig' }, () => {
         if (!ignore) refresh();
       })
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'tbl_queue',
+        },
+        () => {
+          if (!ignore) refresh();
+        }
+      )
       .subscribe();
 
     const poll = setInterval(() => {

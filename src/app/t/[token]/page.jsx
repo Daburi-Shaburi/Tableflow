@@ -31,6 +31,15 @@ export default function CustomerTablesidePage({ params }) {
   const [toastText, setToastText] = useState('');
   const [paymentCompletedOpen, setPaymentCompletedOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [paymentProof, setPaymentProof] =
+    useState(null);
+  
+  const [uploadingProof, setUploadingProof] =
+    useState(false);
+  const [selectedPaymentMethod, setSelectedPaymentMethod] =
+    useState(null);
+  const [receiptUploaded, setReceiptUploaded] =
+    useState(false);
 
   const activeSessionIdRef = useRef(null);
 
@@ -267,6 +276,7 @@ export default function CustomerTablesidePage({ params }) {
         alert(result.message || 'Failed to place order.');
         if (result.notOccupied || result.sessionExpired) {
           await loadData();
+          setSelectedPaymentMethod(paymentMethod);
         }
         return false;
       }
@@ -551,6 +561,77 @@ export default function CustomerTablesidePage({ params }) {
 
   // 3b. Customer confirmed Bill Out: show waiting page until Cashier confirms payment
   if (tableData.table.billing_out_ping) {
+    if (receiptUploaded) {
+
+      return (
+
+        <div
+          style={{
+            minHeight: '100vh',
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            background: '#fdf4e4',
+            padding: '24px',
+          }}
+        >
+
+          <div
+            style={{
+              maxWidth: '500px',
+              width: '100%',
+              background: '#fff',
+              borderRadius: '16px',
+              padding: '40px',
+              textAlign: 'center',
+              boxShadow:
+                '0 6px 24px rgba(0,0,0,.08)',
+            }}
+          >
+
+            <div
+              style={{
+                fontSize: '3rem',
+                marginBottom: '12px',
+              }}
+            >
+              ✅
+            </div>
+
+            <h1
+              style={{
+                color: '#166534',
+                marginBottom: '12px',
+              }}
+            >
+              Receipt Uploaded Successfully
+            </h1>
+
+            <p
+              style={{
+                color: '#666',
+                lineHeight: 1.6,
+              }}
+            >
+              Your GCash payment receipt has
+              been submitted.
+
+              <br />
+              <br />
+
+              Please wait while the cashier
+              verifies your payment.
+
+              You will automatically be notified
+              once verification is complete.
+            </p>
+
+          </div>
+
+        </div>
+
+      );
+    }
     return (
       <div
         id="table-bill-sent-screen"
@@ -599,8 +680,106 @@ export default function CustomerTablesidePage({ params }) {
               margin: '0 0 12px',
             }}
           >
-            Your bill has been sent!
+            Payment Request Sent!
           </h1>
+          {
+            true && (
+            <div
+              style={{
+                marginTop: '24px',
+                padding: '24px',
+                border: '2px dashed #d97706',
+                borderRadius: '16px',
+                background: '#fffaf3',
+                textAlign: 'center',
+              }}
+            >
+
+              <div
+                style={{
+                  fontSize: '2rem',
+                  marginBottom: '10px',
+                }}
+              >
+                📱
+              </div>
+
+              <h3
+                style={{
+                  margin: '0 0 8px',
+                  color: '#6b2116',
+                  fontSize: '1.15rem',
+                }}
+              >
+                Upload GCash Receipt
+              </h3>
+
+              <p
+                style={{
+                  color: '#666',
+                  marginBottom: '18px',
+                  lineHeight: 1.5,
+                }}
+              >
+                Once the cashier arrives and you complete your GCash payment,
+                upload a screenshot of your payment receipt below.
+              </p>
+
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/jpg"
+                onChange={(e) =>
+                  setPaymentProof(
+                    e.target.files?.[0] || null
+                  )
+                }
+              />
+
+              {paymentProof && (
+
+                <div
+                  style={{
+                    marginTop: '12px',
+                    padding: '10px',
+                    background: '#ecfdf5',
+                    borderRadius: '8px',
+                    color: '#166534',
+                    fontWeight: 600,
+                  }}
+                >
+                  ✅ {paymentProof.name}
+                </div>
+
+              )}
+
+              <button
+                disabled={!paymentProof || uploadingProof}
+                onClick={handleReceiptUpload}
+                style={{
+                  marginTop: '16px',
+                  width: '100%',
+                  maxWidth: '280px',
+                  padding: '12px',
+                  border: 'none',
+                  borderRadius: '10px',
+                  background: !paymentProof
+                    ? '#ccc'
+                    : '#f97316',
+                  color: '#fff',
+                  fontWeight: 700,
+                  cursor: !paymentProof
+                    ? 'not-allowed'
+                    : 'pointer',
+                }}
+              >
+                {uploadingProof
+                  ? 'Uploading...'
+                  : 'Upload Receipt'}
+              </button>
+
+            </div>
+
+          )}
           <p
             style={{
               fontSize: '0.98rem',
@@ -609,7 +788,9 @@ export default function CustomerTablesidePage({ params }) {
               margin: 0,
             }}
           >
-            Please wait patiently for staff to collect and confirm your payment.
+            The cashier has been notified and will proceed to your table shortly.
+
+            If you selected GCash, please complete your payment once the cashier arrives and upload your receipt below.
           </p>
         </div>
       </div>
@@ -639,6 +820,68 @@ export default function CustomerTablesidePage({ params }) {
         : 'normal';
   const warningMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
 
+  async function handleReceiptUpload() {
+
+    if (!paymentProof) {
+
+      alert(
+        'Please select a receipt.'
+      );
+
+      return;
+    }
+
+    try {
+
+      setUploadingProof(true);
+
+      const fileName =
+        `${Date.now()}-${paymentProof.name}`;
+
+      const { error } =
+        await supabase.storage
+          .from('payment-proofs')
+          .upload(
+            fileName,
+            paymentProof
+          );
+
+      if (error) throw error;
+
+      const { data } =
+        supabase.storage
+          .from('payment-proofs')
+          .getPublicUrl(
+            fileName
+          );
+
+      await supabase
+        .from('tbl_queue')
+        .update({
+          payment_proof_url:
+            data.publicUrl,
+        })
+        .eq(
+          'queue_id',
+          tableData.table.queue_id
+        );
+
+      setReceiptUploaded(true);
+
+    } catch (err) {
+
+      console.error(err);
+
+      alert(
+        'Upload failed.'
+      );
+
+    } finally {
+
+      setUploadingProof(false);
+
+    }
+  }
   return (
     <>
       <TablesideOrderView

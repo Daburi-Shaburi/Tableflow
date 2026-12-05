@@ -1271,13 +1271,33 @@ export default function TablesideOrderView({
                 className="button button--primary"
                 id="pay-confirm-button"
                 onClick={async () => {
-                  const ok = onRequestBillOut
-                    ? await onRequestBillOut(paymentMethod)
-                    : true;
+
+                  if (paymentMethod === 'gcash') {
+
+                    const ok =
+                      await onRequestBillOut?.(
+                        'gcash',
+                        null
+                      );
+
+                    if (ok !== false) {
+
+                      setTimeout(() => {
+                        setActiveModal('gcash-upload');
+                      }, 300);
+                    }
+
+                    return;
+                  }
+
+                  const ok =
+                    await onRequestBillOut?.(
+                      'cash'
+                    );
+
                   if (ok !== false) {
+
                     setActiveModal('thanks');
-                  } else {
-                    setActiveModal(null);
                   }
                 }}
               >
@@ -1339,9 +1359,13 @@ export default function TablesideOrderView({
               <button
                 type="button"
                 className="button button--outline"
-                onClick={() =>
-                  setActiveModal(null)
-                }
+                onClick={() => {
+
+                  alert(
+                    'Please upload your GCash receipt before continuing.'
+                  );
+
+                }}
               >
                 Upload Later
               </button>
@@ -1349,11 +1373,16 @@ export default function TablesideOrderView({
               <button
                 type="button"
                 className="button button--primary"
+                disabled={
+                  !paymentProof ||
+                  uploadingProof
+                }
                 onClick={handleReceiptUpload}
               >
-                Upload Receipt
+                {uploadingProof
+                  ? 'Uploading...'
+                  : 'Upload Receipt'}
               </button>
-
             </div>
 
           </div>
