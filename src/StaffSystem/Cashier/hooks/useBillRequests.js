@@ -326,6 +326,8 @@ export default function useBillRequests() {
               baseTotal: bill.baseTotal ?? 0,
               addonsTotal: bill.addonsTotal ?? 0,
               penaltyTotal: bill.overtime?.totalPenalty ?? 0,
+              sessionStartTime: bill.seatedAt ? new Date(bill.seatedAt).toISOString() : null,
+              sessionEndTime: bill.billedAt ? new Date(bill.billedAt).toISOString() : new Date().toISOString(),
             }),
           }),
         ]);

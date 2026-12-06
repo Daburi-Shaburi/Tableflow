@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabase } from '../../../../lib/supabase/server';
-import { formatManilaTime, getManilaTodayStr } from '../../../../lib/manilaDate';
+import { formatManilaTime, getManilaTodayStr, parseUtcTimestamp } from '../../../../lib/manilaDate';
 import { fetchBillingConfig } from '../../../../lib/overtimePenalty';
 import {
   formatFullDay,
@@ -22,7 +22,9 @@ export async function GET(request) {
     const todayStr = getManilaTodayStr();
     const from = String(searchParams.get('from') || shiftManilaDate(todayStr, -6));
     const to = String(searchParams.get('to') || todayStr);
-    const statusFilter = String(searchParams.get('status') || 'all').trim();
+    const sortBy = String(searchParams.get('sortBy') || searchParams.get('status') || 'all')
+      .trim()
+      .toLowerCase();
     const search = String(searchParams.get('search') || '').trim().toLowerCase();
     const page = Math.max(1, Number(searchParams.get('page')) || 1);
     const limit = Math.min(100, Math.max(1, Number(searchParams.get('limit')) || DEFAULT_PAGE_SIZE));
@@ -55,7 +57,9 @@ export async function GET(request) {
         .select(
           'order_id, transaction_id, status, tbl_Table ( table_number ), tbl_OrderItem ( quantity, price_at_order, tbl_MenuItem ( item_name ) )'
         ),
-      supabase.from('tbl_queue').select('queue_id, queue_number, customer_name, pax, payment_proof_url'),
+      supabase
+        .from('tbl_queue')
+        .select('queue_id, queue_number, customer_name, pax, payment_proof_url'),
       supabase.from('tbl_Table').select('table_id, table_number'),
       fetchBillingConfig(supabase),
     ]);
@@ -99,10 +103,6 @@ export async function GET(request) {
       if (!dt) continue;
       const { dateStr } = getManilaParts(dt);
       if (dateStr < from || dateStr > to) continue;
-
-      if (statusFilter.toLowerCase() !== 'all' && txStatus.toLowerCase() !== statusFilter.toLowerCase()) {
-        continue;
-      }
 
       const txId = Number(tx.transaction_id);
       const q = tx.queue_id ? queueById.get(Number(tx.queue_id)) : null;
@@ -158,6 +158,13 @@ export async function GET(request) {
           ? Number(q.pax)
           : Math.max(1, Math.round(baseTotal / basePaxPrice));
 
+      const paymentMethodStr = String(tx.payment_method || 'Cash').trim();
+      const hasAddons = addonsTotal > 0 || items.length > 0;
+      if (sortBy === 'gcash' && paymentMethodStr.toLowerCase() !== 'gcash') continue;
+      if (sortBy === 'cash' && paymentMethodStr.toLowerCase() !== 'cash') continue;
+      if (sortBy === 'with-addons' && !hasAddons) continue;
+      if (sortBy === 'without-addons' && hasAddons) continue;
+
       if (search) {
         const matchesId = String(txId).includes(search) || `#${txId}`.includes(search);
         const matchesTable = tableLabel.toLowerCase().includes(search);
@@ -165,11 +172,16 @@ export async function GET(request) {
         if (!matchesId && !matchesTable && !matchesCustomer) continue;
       }
 
+      const startDt = parseUtcTimestamp(tx.session_start_time);
+      const endDt = parseUtcTimestamp(tx.session_end_time);
+
       filtered.push({
         transaction_id: txId,
         dateStr,
         dateLabel: formatFullDay(dateStr),
         timeLabel: formatManilaTime(dt),
+        sessionStartLabel: startDt ? formatManilaTime(startDt) : '—',
+        sessionEndLabel: endDt ? formatManilaTime(endDt) : '—',
         tableLabel,
         pax,
         itemsCount: pax + addonQty,
@@ -177,7 +189,7 @@ export async function GET(request) {
         baseTotal,
         addonsTotal,
         penaltyTotal,
-        paymentMethod: tx.payment_method || 'Cash',
+        paymentMethod: paymentMethodStr || 'Cash',
         paymentProofUrl: tx.payment_proof_url || q?.payment_proof_url || null,
         status: txStatus,
         customerName: q?.customer_name || null,

@@ -17,7 +17,6 @@ import SalesReportView from './views/SalesReportView';
 import TransactionsView from './views/TransactionsView';
 import MenuManagementView from './views/MenuManagementView';
 import TableConfigView from './views/TableConfigView';
-import BackupRestoreView from './views/BackupRestoreView';
 
 export default function OwnerDashboard({ user, onLogout }) {
   const [activeView, setActiveView] = useState('sales');
@@ -60,7 +59,6 @@ export default function OwnerDashboard({ user, onLogout }) {
         <TransactionsView isVisible={activeView === 'transactions'} />
         <MenuManagementView user={ownerUser} isVisible={activeView === 'menu'} />
         <TableConfigView user={ownerUser} isVisible={activeView === 'tables'} />
-        <BackupRestoreView isVisible={activeView === 'backup'} />
         <StaffAccountsView user={ownerUser} isVisible={activeView === 'staff'} />
       </main>
 

@@ -40,14 +40,13 @@ export default function TransactionsView({ isVisible }) {
   const [quickRange, setQuickRange] = useState('7');
   const [fromDate, setFromDate] = useState(initialRange.from);
   const [toDate, setToDate] = useState(initialRange.to);
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [sortBy, setSortBy] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
 
   const [rows, setRows] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
-  const [statuses, setStatuses] = useState(['Paid', 'Completed', 'Refunded', 'Voided']);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [selectedTx, setSelectedTx] = useState(null);
@@ -65,7 +64,7 @@ export default function TransactionsView({ isVisible }) {
         const params = new URLSearchParams({
           from: fromDate,
           to: toDate,
-          status: statusFilter,
+          sortBy,
           search: searchQuery.trim(),
           page: String(page),
           limit: String(PAGE_SIZE),
@@ -83,9 +82,6 @@ export default function TransactionsView({ isVisible }) {
         setRows(Array.isArray(json.transactions) ? json.transactions : []);
         setTotalCount(Number(json.totalCount) || 0);
         setTotalPages(Math.max(1, Number(json.totalPages) || 1));
-        if (Array.isArray(json.statuses) && json.statuses.length > 0) {
-          setStatuses(json.statuses);
-        }
         setLoading(false);
       } catch (err) {
         if (ignore) return;
@@ -99,7 +95,7 @@ export default function TransactionsView({ isVisible }) {
     return () => {
       ignore = true;
     };
-  }, [isVisible, fromDate, toDate, statusFilter, searchQuery, page]);
+  }, [isVisible, fromDate, toDate, sortBy, searchQuery, page]);
 
   const handleQuickChange = (nextPreset) => {
     setQuickRange(nextPreset);
@@ -176,22 +172,21 @@ export default function TransactionsView({ isVisible }) {
           </div>
 
           <div className="field">
-            <label htmlFor="tx-status">Status</label>
+            <label htmlFor="tx-sort">Sort by</label>
             <select
               className="select"
-              id="tx-status"
-              value={statusFilter}
+              id="tx-sort"
+              value={sortBy}
               onChange={(e) => {
-                setStatusFilter(e.target.value);
+                setSortBy(e.target.value);
                 setPage(1);
               }}
             >
-              <option value="all">All Status</option>
-              {statuses.map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
+              <option value="all">All</option>
+              <option value="gcash">GCash</option>
+              <option value="cash">Cash</option>
+              <option value="with-addons">With Add-ons</option>
+              <option value="without-addons">Without Add-ons</option>
             </select>
           </div>
 
@@ -341,6 +336,9 @@ export default function TransactionsView({ isVisible }) {
                   <p className="tx-detail-table">{selectedTx.tableLabel}</p>
                   <p className="tx-detail-datetime">
                     {selectedTx.dateLabel} · {selectedTx.timeLabel}
+                  </p>
+                  <p className="tx-detail-session">
+                    Session: {selectedTx.sessionStartLabel || '—'} – {selectedTx.sessionEndLabel || '—'}
                   </p>
                   {selectedTx.customerName && (
                     <p className="tx-detail-customer">Guest: {selectedTx.customerName}</p>

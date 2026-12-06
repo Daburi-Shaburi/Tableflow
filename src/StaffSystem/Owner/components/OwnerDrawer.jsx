@@ -6,7 +6,6 @@ const NAV_ITEMS = [
   { id: 'transactions', label: 'Transactions', icon: '#icon-receipt' },
   { id: 'menu', label: 'Menu Management', icon: '#icon-utensils' },
   { id: 'tables', label: 'Table Configuration', icon: '#icon-table' },
-  { id: 'backup', label: 'Backup and Restore', icon: '#icon-database' },
   { id: 'staff', label: 'Manage Staff Accounts', icon: '#icon-users' },
 ];
 

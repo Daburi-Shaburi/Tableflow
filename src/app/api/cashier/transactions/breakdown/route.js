@@ -20,6 +20,8 @@ export async function POST(request) {
     const baseTotal = Math.max(0, Number(body.baseTotal) || 0);
     const addonsTotal = Math.max(0, Number(body.addonsTotal) || 0);
     const penaltyTotal = Math.max(0, Number(body.penaltyTotal) || 0);
+    const sessionStartTime = body.sessionStartTime || null;
+    const sessionEndTime = body.sessionEndTime || null;
 
     const supabase = createServerSupabase();
     const { error } = await supabase
@@ -28,6 +30,8 @@ export async function POST(request) {
         base_total: baseTotal,
         addons_total: addonsTotal,
         penalty_total: penaltyTotal,
+        session_start_time: sessionStartTime,
+        session_end_time: sessionEndTime,
       })
       .eq('transaction_id', numTxId);
 
