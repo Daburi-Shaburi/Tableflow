@@ -563,3 +563,211 @@
   color: var(--brand-dark);
   padding: 0 4px;
 }
+
+/* ---------- transaction details modal ---------- */
+.owner-page .tx-detail-modal {
+  max-width: 480px;
+}
+.owner-page .tx-detail-body {
+  text-align: left;
+  display: grid;
+  gap: 16px;
+  max-height: 75vh;
+  overflow-y: auto;
+}
+.owner-page .tx-detail-meta {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #fcf6ef;
+  border: 1px solid #ebd6c8;
+  border-radius: var(--radius-sm);
+}
+.owner-page .tx-detail-table {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--brand-dark);
+}
+.owner-page .tx-detail-datetime {
+  margin: 3px 0 0;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.owner-page .tx-detail-customer {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--brand-dark);
+}
+.owner-page .tx-detail-badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.owner-page .tx-detail-method {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: #fff;
+  border: 1px solid #ebd6c8;
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+.owner-page .tx-detail-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fff;
+  overflow: hidden;
+}
+.owner-page .tx-detail-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 16px;
+  font-size: 0.9rem;
+  border-bottom: 1px solid var(--line);
+}
+.owner-page .tx-detail-row:last-child {
+  border-bottom: none;
+}
+.owner-page .tx-detail-label {
+  color: var(--muted);
+  font-weight: 500;
+}
+.owner-page .tx-detail-value {
+  color: var(--brand-dark);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.owner-page .tx-detail-row--muted .tx-detail-value {
+  color: var(--muted);
+  font-weight: 500;
+}
+.owner-page .tx-detail-row--total {
+  background: #fcf6ef;
+  border-top: 2px solid #ebd6c8;
+  padding: 13px 16px;
+}
+.owner-page .tx-detail-row--total .tx-detail-label {
+  color: var(--brand-dark);
+  font-weight: 700;
+  font-size: 0.96rem;
+}
+.owner-page .tx-detail-row--total .tx-detail-value {
+  color: var(--brand);
+  font-weight: 800;
+  font-size: 1.08rem;
+}
+.owner-page .tx-detail-section-title {
+  margin: 0 0 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.owner-page .tx-detail-qty {
+  display: inline-block;
+  min-width: 26px;
+  font-weight: 700;
+  color: var(--brand);
+}
+.owner-page .tx-detail-row--toggle {
+  width: 100%;
+  background: transparent;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.owner-page .tx-detail-row--toggle:hover {
+  background: #fdf8f2;
+}
+.owner-page .tx-detail-label--toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.owner-page .tx-detail-count {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+.owner-page .tx-detail-chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--brand);
+  transition: transform 0.18s ease;
+  flex-shrink: 0;
+}
+.owner-page .tx-detail-chevron.is-open {
+  transform: rotate(180deg);
+}
+.owner-page .tx-detail-addons {
+  background: #fcf6ef;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 16px 8px 24px;
+  display: grid;
+  gap: 6px;
+}
+.owner-page .tx-detail-addon-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.84rem;
+}
+.owner-page .tx-detail-proof {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fcf6ef;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.owner-page .tx-detail-proof--empty {
+  font-size: 0.86rem;
+  color: var(--muted);
+  padding: 14px 16px;
+}
+.owner-page .tx-detail-proof-link {
+  display: block;
+  width: 100%;
+  text-align: center;
+}
+.owner-page .tx-detail-proof-img {
+  max-width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid #ebd6c8;
+  background: #fff;
+}
+.owner-page .tx-detail-proof-open {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--brand);
+  text-decoration: none;
+}
+.owner-page .tx-detail-proof-open:hover {
+  text-decoration: underline;
+}
+.owner-page .tx-detail-modal .modal-buttons {
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.owner-page .tx-detail-modal .modal-buttons .button {
+  flex: 0 0 auto;
+  min-width: 110px;
+}

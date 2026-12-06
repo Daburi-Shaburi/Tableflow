@@ -17,18 +17,43 @@ function formatCompactPeso(amount) {
 }
 
 const PERIOD_LABELS = {
-  today: '24 Hours',
-  week: 'Last 7 Days',
-  month: 'Last 30 Days',
-  year: 'This Year',
+  today: 'Today',
+  '7d': 'Last 7 Days',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  yearly: 'Yearly',
 };
+
+const PREV_PERIOD_LABELS = {
+  today: 'vs. yesterday',
+  '7d': 'vs. prior 7d',
+  weekly: 'vs. prior 8w',
+  monthly: 'vs. prior 12m',
+  yearly: 'vs. prior 5y',
+};
+
+function renderDelta(deltaPct, label) {
+  if (deltaPct === null || deltaPct === undefined) return null;
+  const isPos = deltaPct > 0;
+  const isNeg = deltaPct < 0;
+  const color = isPos ? '#2e7d32' : isNeg ? '#c0392b' : 'inherit';
+  const arrow = isPos ? '▲ ' : isNeg ? '▼ ' : '';
+  const sign = isPos ? '+' : '';
+  return (
+    <span style={{ color, fontWeight: 700, marginLeft: '6px' }}>
+      {arrow}
+      {sign}
+      {deltaPct.toFixed(1)}% {label}
+    </span>
+  );
+}
 
 function SalesTrendChart({ points = [] }) {
   if (!points.length || points.every((p) => p.value === 0)) {
     return <p className="ch-empty">No sales recorded for this period yet.</p>;
   }
 
-  const width = 560;
+  const width = 620;
   const height = 220;
   const padLeft = 48;
   const padRight = 22;
@@ -87,7 +112,7 @@ function SalesTrendChart({ points = [] }) {
 
 export default function SalesTrendsView({ isVisible }) {
   const [category, setCategory] = useState('all');
-  const [period, setPeriod] = useState('week');
+  const [period, setPeriod] = useState('7d');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -174,10 +199,11 @@ export default function SalesTrendsView({ isVisible }) {
                 value={period}
                 onChange={(e) => setPeriod(e.target.value)}
               >
-                <option value="today">24 Hours</option>
-                <option value="week">Weekly</option>
-                <option value="month">Monthly</option>
-                <option value="year">Yearly</option>
+                <option value="today">Today</option>
+                <option value="7d">Last 7 Days</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="yearly">Yearly</option>
               </select>
             </div>
           </div>
@@ -199,7 +225,14 @@ export default function SalesTrendsView({ isVisible }) {
               {loading && !kpis ? '…' : formatPeso(kpis?.todaySales)}
             </p>
             <p className="stat-sub" id="kpi-today-sub">
-              {kpis ? `${kpis.todayCount} ${kpis.todayCount === 1 ? 'transaction' : 'transactions'}` : '-'}
+              {kpis ? (
+                <>
+                  {kpis.todayCount} {kpis.todayCount === 1 ? 'tx' : 'txs'}
+                  {renderDelta(kpis.todayDeltaPct, 'vs. yesterday')}
+                </>
+              ) : (
+                '-'
+              )}
             </p>
           </div>
         </div>
@@ -211,7 +244,14 @@ export default function SalesTrendsView({ isVisible }) {
               {loading && !kpis ? '…' : formatPeso(kpis?.weekSales)}
             </p>
             <p className="stat-sub" id="kpi-week-sub">
-              {kpis ? `${kpis.weekCount} ${kpis.weekCount === 1 ? 'transaction' : 'transactions'}` : '-'}
+              {kpis ? (
+                <>
+                  {kpis.weekCount} {kpis.weekCount === 1 ? 'tx' : 'txs'}
+                  {renderDelta(kpis.weekDeltaPct, 'vs. prior 7d')}
+                </>
+              ) : (
+                '-'
+              )}
             </p>
           </div>
         </div>
@@ -223,7 +263,14 @@ export default function SalesTrendsView({ isVisible }) {
               {loading && !kpis ? '…' : formatPeso(kpis?.monthSales)}
             </p>
             <p className="stat-sub" id="kpi-month-sub">
-              {kpis ? `${kpis.monthCount} ${kpis.monthCount === 1 ? 'transaction' : 'transactions'}` : '-'}
+              {kpis ? (
+                <>
+                  {kpis.monthCount} {kpis.monthCount === 1 ? 'tx' : 'txs'}
+                  {renderDelta(kpis.monthDeltaPct, 'vs. prior 30d')}
+                </>
+              ) : (
+                '-'
+              )}
             </p>
           </div>
         </div>
@@ -235,9 +282,14 @@ export default function SalesTrendsView({ isVisible }) {
               {loading && !kpis ? '…' : (kpis?.totalCustomers ?? 0).toLocaleString()}
             </p>
             <p className="stat-sub" id="kpi-customers-sub">
-              {kpis
-                ? `${PERIOD_LABELS[period]} · ${kpis.totalTransactions} ${kpis.totalTransactions === 1 ? 'bill' : 'bills'}`
-                : '-'}
+              {kpis ? (
+                <>
+                  {kpis.totalTransactions} {kpis.totalTransactions === 1 ? 'bill' : 'bills'}
+                  {renderDelta(kpis.customersDeltaPct, PREV_PERIOD_LABELS[period])}
+                </>
+              ) : (
+                '-'
+              )}
             </p>
           </div>
         </div>
@@ -262,14 +314,14 @@ export default function SalesTrendsView({ isVisible }) {
 
         <section className="panel">
           <div className="panel-head">
-            <h2 className="panel-title"><svg className="icon"><use href="#icon-trophy" /></svg><span id="top-title">Top Selling</span></h2>
+            <h2 className="panel-title"><svg className="icon"><use href="#icon-trophy" /></svg><span id="top-title">Top Sales Contributors</span></h2>
             <span className="pill" id="top-pill">
               {topSelling.length > 0 ? `Top ${topSelling.length}` : '-'}
             </span>
           </div>
           <div className="chart-box" id="top-chart">
             {loading && !data ? (
-              <p className="ch-empty">Loading top selling items…</p>
+              <p className="ch-empty">Loading top sales contributors…</p>
             ) : topSelling.length === 0 ? (
               <p className="ch-empty">No item sales recorded for this filter.</p>
             ) : (

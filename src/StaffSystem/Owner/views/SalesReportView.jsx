@@ -186,9 +186,11 @@ export default function SalesReportView({ isVisible }) {
               className="input"
               type="date"
               id="rep-from"
+              max={toDate || undefined}
               value={fromDate}
               onChange={(e) => {
-                setFromDate(e.target.value);
+                const nextFrom = e.target.value;
+                setFromDate(toDate && nextFrom > toDate ? toDate : nextFrom);
                 setQuickRange('custom');
                 if (error) setError('');
               }}
@@ -200,9 +202,14 @@ export default function SalesReportView({ isVisible }) {
               className="input"
               type="date"
               id="rep-to"
+              min={fromDate || undefined}
               value={toDate}
               onChange={(e) => {
-                setToDate(e.target.value);
+                const nextTo = e.target.value;
+                setToDate(nextTo);
+                if (fromDate && nextTo && fromDate > nextTo) {
+                  setFromDate(nextTo);
+                }
                 setQuickRange('custom');
                 if (error) setError('');
               }}

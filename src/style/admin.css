@@ -102,6 +102,7 @@
   border: 1.5px solid var(--line); border-radius: var(--radius-sm);
 }
 .admin-page .input.has-icon, .admin-page .select.has-icon { padding-left: 48px; }
+.admin-page .select--filter { width: 200px; min-height: 44px; }
 .admin-page #modal-edit-staff, .admin-page #modal-deactivate-staff { max-width: 460px; }
 .admin-page #modal-edit-staff .modal-body--form,
 .admin-page #modal-deactivate-staff .modal-body--form {

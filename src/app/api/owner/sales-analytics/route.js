@@ -73,9 +73,28 @@ export async function GET(request) {
     const categories = ['Unli 199', 'Overtime Penalties', ...menuCategories];
 
     const todayStr = getManilaTodayStr();
+    const yesterdayStr = shiftManilaDate(todayStr, -1);
     const weekStartStr = shiftManilaDate(todayStr, -6);
+    const prevWeekStartStr = shiftManilaDate(todayStr, -13);
+    const prevWeekEndStr = shiftManilaDate(todayStr, -7);
     const monthStartStr = shiftManilaDate(todayStr, -29);
+    const prevMonthStartStr = shiftManilaDate(todayStr, -59);
+    const prevMonthEndStr = shiftManilaDate(todayStr, -30);
+    const weeklyStartStr = shiftManilaDate(todayStr, -55);
+    const prevWeeklyStartStr = shiftManilaDate(todayStr, -111);
+    const prevWeeklyEndStr = shiftManilaDate(todayStr, -56);
     const currentYear = todayStr.slice(0, 4);
+    const currentYearNum = Number(currentYear);
+    const currentMonthNum = Number(todayStr.slice(5, 7));
+
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const shiftYearMonth = (offset) => {
+      const totalMonths = currentYearNum * 12 + (currentMonthNum - 1) + offset;
+      const y = Math.floor(totalMonths / 12);
+      const m = (totalMonths % 12) + 1;
+      return { ym: `${y}-${String(m).padStart(2, '0')}`, label: monthNames[m - 1] };
+    };
+    const prevMonthlySet = new Set(Array.from({ length: 12 }, (_, idx) => shiftYearMonth(-23 + idx).ym));
 
     // Helper: compute the sales amount of a transaction for the chosen category filter
     const getTxCategoryAmount = (tx) => {
@@ -110,11 +129,15 @@ export async function GET(request) {
 
     let todaySales = 0;
     let todayCount = 0;
+    let prevTodaySales = 0;
     let weekSales = 0;
     let weekCount = 0;
+    let prevWeekSales = 0;
     let monthSales = 0;
     let monthCount = 0;
+    let prevMonthSales = 0;
     let periodCustomers = 0;
+    let prevPeriodCustomers = 0;
     let periodTxCount = 0;
 
     // Trend buckets setup
@@ -122,41 +145,40 @@ export async function GET(request) {
     const bucketMap = new Map();
 
     if (period === 'today') {
-      const hourSlots = [
-        { key: '12', label: '12pm' },
-        { key: '14', label: '2pm' },
-        { key: '16', label: '4pm' },
-        { key: '18', label: '6pm' },
-        { key: '20', label: '8pm' },
-        { key: '22', label: '10pm' },
-        { key: '0', label: '12am' },
-      ];
-      for (const slot of hourSlots) {
-        const b = { key: slot.key, label: slot.label, value: 0 };
+      const hours = [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0];
+      for (const h of hours) {
+        const label = h === 0 ? '12a' : h === 12 ? '12p' : `${h - 12}p`;
+        const b = { key: String(h), label, value: 0 };
         buckets.push(b);
-        bucketMap.set(slot.key, b);
+        bucketMap.set(String(h), b);
       }
-    } else if (period === 'month') {
-      // 6 five-day buckets over the last 30 days
-      for (let i = 0; i < 6; i++) {
-        const start = shiftManilaDate(monthStartStr, i * 5);
-        const end = shiftManilaDate(monthStartStr, i * 5 + 4);
-        const label = `${formatShortDay(start)}–${formatShortDay(end)}`;
+    } else if (period === 'weekly') {
+      // Last 8 weeks, grouped by week
+      for (let i = 0; i < 8; i++) {
+        const start = shiftManilaDate(weeklyStartStr, i * 7);
         const key = String(i);
-        const b = { key, label, value: 0 };
+        const b = { key, label: formatShortDay(start), value: 0 };
         buckets.push(b);
         bucketMap.set(key, b);
       }
-    } else if (period === 'year') {
-      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      for (let m = 1; m <= 12; m++) {
-        const ym = `${currentYear}-${String(m).padStart(2, '0')}`;
-        const b = { key: ym, label: monthNames[m - 1], value: 0 };
+    } else if (period === 'monthly') {
+      // Last 12 months, grouped by month
+      for (let offset = -11; offset <= 0; offset++) {
+        const { ym, label } = shiftYearMonth(offset);
+        const b = { key: ym, label, value: 0 };
         buckets.push(b);
         bucketMap.set(ym, b);
       }
+    } else if (period === 'yearly') {
+      // Past 5 years
+      for (let y = currentYearNum - 4; y <= currentYearNum; y++) {
+        const key = String(y);
+        const b = { key, label: key, value: 0 };
+        buckets.push(b);
+        bucketMap.set(key, b);
+      }
     } else {
-      // Default: 'week' (last 7 days)
+      // Default: '7d' (last 7 days)
       for (let i = 0; i < 7; i++) {
         const dStr = shiftManilaDate(weekStartStr, i);
         const b = { key: dStr, label: formatShortDay(dStr), value: 0 };
@@ -186,9 +208,21 @@ export async function GET(request) {
 
     const isTxInSelectedPeriod = (parts) => {
       if (period === 'today') return parts.dateStr === todayStr;
-      if (period === 'month') return parts.dateStr >= monthStartStr && parts.dateStr <= todayStr;
-      if (period === 'year') return parts.year === currentYear;
+      if (period === 'weekly') return parts.dateStr >= weeklyStartStr && parts.dateStr <= todayStr;
+      if (period === 'monthly') return bucketMap.has(parts.yearMonth);
+      if (period === 'yearly') return bucketMap.has(parts.year);
       return parts.dateStr >= weekStartStr && parts.dateStr <= todayStr;
+    };
+
+    const isTxInPrevPeriod = (parts) => {
+      if (period === 'today') return parts.dateStr === yesterdayStr;
+      if (period === 'weekly') return parts.dateStr >= prevWeeklyStartStr && parts.dateStr <= prevWeeklyEndStr;
+      if (period === 'monthly') return prevMonthlySet.has(parts.yearMonth);
+      if (period === 'yearly') {
+        const y = Number(parts.year);
+        return y >= currentYearNum - 9 && y <= currentYearNum - 5;
+      }
+      return parts.dateStr >= prevWeekStartStr && parts.dateStr <= prevWeekEndStr;
     };
 
     for (const tx of txRows || []) {
@@ -202,14 +236,25 @@ export async function GET(request) {
       if (parts.dateStr === todayStr) {
         todaySales += amount;
         if (category === 'all' || amount > 0) todayCount += 1;
+      } else if (parts.dateStr === yesterdayStr) {
+        prevTodaySales += amount;
       }
       if (parts.dateStr >= weekStartStr && parts.dateStr <= todayStr) {
         weekSales += amount;
         if (category === 'all' || amount > 0) weekCount += 1;
+      } else if (parts.dateStr >= prevWeekStartStr && parts.dateStr <= prevWeekEndStr) {
+        prevWeekSales += amount;
       }
       if (parts.dateStr >= monthStartStr && parts.dateStr <= todayStr) {
         monthSales += amount;
         if (category === 'all' || amount > 0) monthCount += 1;
+      } else if (parts.dateStr >= prevMonthStartStr && parts.dateStr <= prevMonthEndStr) {
+        prevMonthSales += amount;
+      }
+
+      if (isTxInPrevPeriod(parts) && (category === 'all' || amount > 0)) {
+        const pax = tx.queue_id ? paxByQueueId.get(Number(tx.queue_id)) || 1 : 1;
+        prevPeriodCustomers += pax;
       }
 
       if (!isTxInSelectedPeriod(parts)) continue;
@@ -222,25 +267,23 @@ export async function GET(request) {
 
       // Add to trend bucket
       if (period === 'today') {
-        const slotKey =
-          parts.hour >= 12
-            ? String(Math.floor(parts.hour / 2) * 2)
-            : parts.hour < 2
-              ? '0'
-              : null;
+        const slotKey = parts.hour >= 12 ? String(parts.hour) : parts.hour === 0 ? '0' : null;
         const b = slotKey ? bucketMap.get(slotKey) : null;
         if (b) b.value += amount;
-      } else if (period === 'month') {
+      } else if (period === 'weekly') {
         const diffDays = Math.floor(
           (new Date(`${parts.dateStr}T00:00:00+08:00`).getTime() -
-            new Date(`${monthStartStr}T00:00:00+08:00`).getTime()) /
+            new Date(`${weeklyStartStr}T00:00:00+08:00`).getTime()) /
             86400000
         );
-        const idx = Math.min(5, Math.max(0, Math.floor(diffDays / 5)));
+        const idx = Math.min(7, Math.max(0, Math.floor(diffDays / 7)));
         const b = bucketMap.get(String(idx));
         if (b) b.value += amount;
-      } else if (period === 'year') {
+      } else if (period === 'monthly') {
         const b = bucketMap.get(parts.yearMonth);
+        if (b) b.value += amount;
+      } else if (period === 'yearly') {
+        const b = bucketMap.get(parts.year);
         if (b) b.value += amount;
       } else {
         const b = bucketMap.get(parts.dateStr);
@@ -312,6 +355,11 @@ export async function GET(request) {
     }));
     const peakWinner = enrichedPeakBlocks.find((b) => b.isPeak)?.name || 'No data';
 
+    const computeDeltaPct = (current, previous) => {
+      if (!previous || previous <= 0) return null;
+      return Number((((current - previous) / previous) * 100).toFixed(1));
+    };
+
     const periodTotal = buckets.reduce((sum, b) => sum + b.value, 0);
 
     return NextResponse.json({
@@ -319,12 +367,16 @@ export async function GET(request) {
       kpis: {
         todaySales,
         todayCount,
+        todayDeltaPct: computeDeltaPct(todaySales, prevTodaySales),
         weekSales,
         weekCount,
+        weekDeltaPct: computeDeltaPct(weekSales, prevWeekSales),
         monthSales,
         monthCount,
+        monthDeltaPct: computeDeltaPct(monthSales, prevMonthSales),
         totalCustomers: periodCustomers,
         totalTransactions: periodTxCount,
+        customersDeltaPct: computeDeltaPct(periodCustomers, prevPeriodCustomers),
       },
       trend: {
         total: periodTotal,

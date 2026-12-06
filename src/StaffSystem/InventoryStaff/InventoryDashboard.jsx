@@ -198,6 +198,15 @@ export default function InventoryDashboard({ user, onLogout }) {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deletingItem, setDeletingItem] = useState(false);
 
+  // Log Leftovers (EOD Waste) modal
+  const [wasteModalOpen, setWasteModalOpen] = useState(false);
+  const [wasteLoading, setWasteLoading] = useState(false);
+  const [wasteSubmitting, setWasteSubmitting] = useState(false);
+  const [wasteError, setWasteError] = useState('');
+  const [wasteTakenOut, setWasteTakenOut] = useState({});
+  const [wasteLogsToday, setWasteLogsToday] = useState([]);
+  const [wasteForm, setWasteForm] = useState({ inventoryId: '', qty: '', unit: '', notes: '' });
+
   // Toasts
   const [toasts, setToasts] = useState([]);
   const toastId = useRef(0);
@@ -626,6 +635,124 @@ export default function InventoryDashboard({ user, onLogout }) {
     }
   };
 
+  // ---- Log Leftovers (EOD Waste) ------------------------------------------
+  const loadWasteData = async () => {
+    setWasteLoading(true);
+    try {
+      const res = await fetch('/api/inventory/waste', {
+        headers: staffHeaders,
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setWasteError(data.message || 'Failed to load leftover data.');
+        return;
+      }
+      setWasteTakenOut(data.takenOutByInventory || {});
+      setWasteLogsToday(Array.isArray(data.logs) ? data.logs : []);
+      if (data.tableMissing) {
+        setWasteError('tbl_WasteLog table is not created in Supabase yet.');
+      }
+    } catch (err) {
+      console.error('Load waste data error:', err);
+      setWasteError('Network error while loading leftover data.');
+    } finally {
+      setWasteLoading(false);
+    }
+  };
+
+  const openWasteModal = () => {
+    setWasteError('');
+    setWasteForm({ inventoryId: '', qty: '', unit: '', notes: '' });
+    setWasteModalOpen(true);
+    loadWasteData();
+  };
+
+  const selectedWasteItem = useMemo(
+    () => inventory.find((item) => String(item.inventory_id) === String(wasteForm.inventoryId)) || null,
+    [inventory, wasteForm.inventoryId]
+  );
+
+  const wasteSelectableItems = useMemo(
+    () => inventory.filter((it) => Number(wasteTakenOut[it.inventory_id]) > 0),
+    [inventory, wasteTakenOut]
+  );
+
+  const selectedWasteMax = useMemo(() => {
+    if (!selectedWasteItem) return 0;
+    const id = Number(selectedWasteItem.inventory_id);
+    const takenOut = Number(wasteTakenOut[id]) || 0;
+    const alreadyWasted = wasteLogsToday
+      .filter(
+        (log) =>
+          Number(log.inventory_id) === id &&
+          !String(log.notes || '').startsWith('Damaged / wasted')
+      )
+      .reduce((sum, log) => sum + (Number(log.quantity_wasted) || 0), 0);
+    return Math.max(0, Number((takenOut - alreadyWasted).toFixed(4)));
+  }, [selectedWasteItem, wasteTakenOut, wasteLogsToday]);
+
+  const handleWasteSubmit = async (e) => {
+    e.preventDefault();
+    if (wasteSubmitting) return;
+    setWasteError('');
+
+    if (!wasteForm.inventoryId || !selectedWasteItem) {
+      setWasteError('Please select an item.');
+      return;
+    }
+
+    if (selectedWasteMax <= 0) {
+      setWasteError('All deducted stock for this item today has already been logged.');
+      return;
+    }
+
+    const baseUnit = selectedWasteItem.unit || 'pcs';
+    const inputUnit = wasteForm.unit || baseUnit;
+    const convertedQty = convertToBaseUnit(wasteForm.qty, inputUnit, baseUnit);
+    if (!wasteForm.qty || !Number.isFinite(convertedQty) || convertedQty <= 0) {
+      setWasteError('Please enter a waste quantity greater than 0.');
+      return;
+    }
+
+    if (convertedQty > selectedWasteMax + 0.0001) {
+      setWasteError(
+        `Waste quantity cannot exceed ${formatNum(selectedWasteMax)} ${baseUnit}.`
+      );
+      return;
+    }
+
+    setWasteSubmitting(true);
+    try {
+      const res = await fetch('/api/inventory/waste', {
+        method: 'POST',
+        headers: staffHeaders,
+        body: JSON.stringify({
+          inventoryId: Number(wasteForm.inventoryId),
+          quantity: convertedQty,
+          unit: baseUnit,
+          notes: wasteForm.notes.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setWasteError(data.message || 'Failed to log leftovers.');
+        return;
+      }
+
+      showToast(
+        `Logged ${formatNum(convertedQty)} ${baseUnit} leftover for ${selectedWasteItem.item_name}.`
+      );
+      setWasteForm({ inventoryId: '', qty: '', unit: '', notes: '' });
+      await loadWasteData();
+    } catch (err) {
+      console.error('Submit waste error:', err);
+      setWasteError('Network error while logging leftovers.');
+    } finally {
+      setWasteSubmitting(false);
+    }
+  };
+
   // ---- Add Batch Form Actions ---------------------------------------------
   const updateField = (field, value) => {
     setForm((prev) => {
@@ -943,6 +1070,15 @@ export default function InventoryDashboard({ user, onLogout }) {
               <button
                 type="button"
                 className="button button--outline"
+                id="go-log-waste"
+                onClick={openWasteModal}
+              >
+                <svg className="icon"><use href="#icon-trash" /></svg>
+                Log Waste
+              </button>
+              <button
+                type="button"
+                className="button button--outline"
                 id="go-add-new"
                 onClick={() => {
                   resetNewItemForm();
@@ -1168,8 +1304,13 @@ export default function InventoryDashboard({ user, onLogout }) {
                       const expiryBadge = getExpiryBadge(effectiveExpiration, todayStr);
                       const unit = item.unit || 'pcs';
 
+                      const isExpired = expiryBadge?.tone === 'danger';
+
                       return (
-                        <tr key={item.inventory_id}>
+                        <tr
+                          key={item.inventory_id}
+                          className={isExpired ? 'inv-row--expired' : undefined}
+                        >
                           <td className="cell-name" data-label="Item">
                             {item.item_name}
                           </td>
@@ -2204,6 +2345,268 @@ export default function InventoryDashboard({ user, onLogout }) {
                 </button>
               </div>
             </div>
+          </section>
+        </div>
+      )}
+
+      {/* LOG LEFTOVERS (EOD WASTE) MODAL */}
+      {wasteModalOpen && (
+        <div
+          className="modal-overlay"
+          id="modal-waste-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !wasteSubmitting) setWasteModalOpen(false);
+          }}
+        >
+          <section
+            className="modal modal--wide"
+            id="modal-log-waste"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="log-waste-title"
+          >
+            <div className="modal-bar">
+              <svg className="icon"><use href="#icon-trash" /></svg>
+              <span id="log-waste-title">Log End-of-Day Waste</span>
+              <button
+                type="button"
+                className="modal-x"
+                aria-label="Close"
+                disabled={wasteSubmitting}
+                onClick={() => setWasteModalOpen(false)}
+              >
+                <svg className="icon"><use href="#icon-close" /></svg>
+              </button>
+            </div>
+
+            <form className="modal-body modal-body--form" noValidate onSubmit={handleWasteSubmit}>
+              <p className="field-hint" style={{ margin: 0 }}>
+                Log cooked leftovers thrown away at closing.
+              </p>
+
+              {Object.keys(wasteTakenOut).length > 0 && (
+                <div className="field">
+                  <label>Quick Select</label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {inventory
+                      .filter((it) => wasteTakenOut[it.inventory_id] > 0)
+                      .map((it) => (
+                        <button
+                          key={it.inventory_id}
+                          type="button"
+                          className={`button button--small ${
+                            String(wasteForm.inventoryId) === String(it.inventory_id)
+                              ? 'button--primary'
+                              : 'button--outline'
+                          }`}
+                          onClick={() => {
+                            setWasteForm((prev) => ({
+                              ...prev,
+                              inventoryId: String(it.inventory_id),
+                              unit: it.unit || 'pcs',
+                            }));
+                            if (wasteError) setWasteError('');
+                          }}
+                        >
+                          {it.item_name}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="field">
+                <label htmlFor="waste-item">Item</label>
+                <div className="input-wrap">
+                  <svg className="icon input-icon"><use href="#icon-box" /></svg>
+                  <select
+                    className="select has-icon"
+                    id="waste-item"
+                    disabled={wasteSubmitting}
+                    value={wasteForm.inventoryId}
+                    onChange={(e) => {
+                      const matched = inventory.find(
+                        (it) => String(it.inventory_id) === String(e.target.value)
+                      );
+                      setWasteForm((prev) => ({
+                        ...prev,
+                        inventoryId: e.target.value,
+                        unit: matched?.unit || 'pcs',
+                      }));
+                      if (wasteError) setWasteError('');
+                    }}
+                  >
+                    <option value="">
+                      {wasteSelectableItems.length === 0
+                        ? 'No items available'
+                        : 'Select item'}
+                    </option>
+                    {wasteSelectableItems.map((it) => (
+                      <option key={it.inventory_id} value={it.inventory_id}>
+                        {it.item_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="field">
+                <label htmlFor="waste-qty">Waste Quantity</label>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <div className="input-wrap" style={{ flex: 1 }}>
+                    <svg className="icon input-icon"><use href="#icon-hash" /></svg>
+                    <input
+                      className="input has-icon"
+                      type="text"
+                      id="waste-qty"
+                      inputMode="decimal"
+                      maxLength={9}
+                      placeholder="0"
+                      disabled={wasteSubmitting}
+                      value={wasteForm.qty}
+                      onChange={(e) => {
+                        let nextQty = sanitizeDecimalInput(e.target.value);
+                        if (selectedWasteItem && nextQty !== '') {
+                          const baseUnit = selectedWasteItem.unit || 'pcs';
+                          const inputUnit = wasteForm.unit || baseUnit;
+                          const converted = convertToBaseUnit(nextQty, inputUnit, baseUnit);
+                          if (selectedWasteMax > 0 && Number.isFinite(converted) && converted > selectedWasteMax) {
+                            nextQty = formatNum(convertFromBaseUnit(selectedWasteMax, inputUnit, baseUnit));
+                          } else if (selectedWasteMax <= 0) {
+                            nextQty = '';
+                          }
+                        }
+                        setWasteForm((prev) => ({
+                          ...prev,
+                          qty: nextQty,
+                        }));
+                        if (wasteError) setWasteError('');
+                      }}
+                    />
+                  </div>
+                  <select
+                    className="select"
+                    aria-label="Leftover unit"
+                    style={{ width: '96px', flex: 'none' }}
+                    disabled={
+                      wasteSubmitting ||
+                      !selectedWasteItem ||
+                      getConvertibleUnits(selectedWasteItem.unit).length <= 1
+                    }
+                    value={wasteForm.unit || selectedWasteItem?.unit || 'pcs'}
+                    onChange={(e) => {
+                      const nextUnit = e.target.value;
+                      let nextQty = wasteForm.qty;
+                      if (selectedWasteItem && nextQty !== '') {
+                        const baseUnit = selectedWasteItem.unit || 'pcs';
+                        const converted = convertToBaseUnit(nextQty, nextUnit, baseUnit);
+                        if (selectedWasteMax > 0 && Number.isFinite(converted) && converted > selectedWasteMax) {
+                          nextQty = formatNum(convertFromBaseUnit(selectedWasteMax, nextUnit, baseUnit));
+                        }
+                      }
+                      setWasteForm((prev) => ({ ...prev, unit: nextUnit, qty: nextQty }));
+                      if (wasteError) setWasteError('');
+                    }}
+                  >
+                    {getConvertibleUnits(selectedWasteItem?.unit).map((opt) => (
+                      <option key={opt.unit} value={opt.unit}>
+                        {opt.unit}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {selectedWasteItem && (
+                  <p className="field-hint">
+                    Max loggable: {formatNum(selectedWasteMax)} {selectedWasteItem.unit || 'pcs'}
+                    {wasteForm.qty &&
+                      wasteForm.unit &&
+                      wasteForm.unit !== (selectedWasteItem.unit || 'pcs') &&
+                      Number.isFinite(Number(wasteForm.qty)) &&
+                      ` (= ${formatNum(convertToBaseUnit(wasteForm.qty, wasteForm.unit, selectedWasteItem.unit))} ${selectedWasteItem.unit || 'pcs'})`}
+                  </p>
+                )}
+              </div>
+
+              <div className="field">
+                <label htmlFor="waste-notes">Notes <span className="label-hint">(optional)</span></label>
+                <div className="input-wrap">
+                  <svg className="icon input-icon"><use href="#icon-edit" /></svg>
+                  <input
+                    className="input has-icon"
+                    type="text"
+                    id="waste-notes"
+                    maxLength={200}
+                    placeholder="e.g. Fried chicken wings leftover at closing"
+                    disabled={wasteSubmitting}
+                    value={wasteForm.notes}
+                    onChange={(e) =>
+                      setWasteForm((prev) => ({ ...prev, notes: e.target.value }))
+                    }
+                  />
+                </div>
+              </div>
+
+              {wasteError && (
+                <p className="field-error" role="alert" style={{ margin: 0 }}>
+                  {wasteError}
+                </p>
+              )}
+
+              <div className="modal-buttons">
+                <button
+                  type="button"
+                  className="button button--outline"
+                  disabled={wasteSubmitting}
+                  onClick={() => setWasteModalOpen(false)}
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  className="button button--primary"
+                  disabled={wasteSubmitting}
+                >
+                  <svg className="icon"><use href="#icon-check" /></svg>
+                  {wasteSubmitting ? 'Saving...' : 'Log Waste'}
+                </button>
+              </div>
+
+              <div style={{ borderTop: '1px solid var(--line)', paddingTop: '12px', marginTop: '4px' }}>
+                <p style={{ margin: '0 0 8px', fontWeight: 700, fontSize: '0.9rem', color: 'var(--brand-dark)' }}>
+                  Logged Today ({wasteLogsToday.length})
+                </p>
+                {wasteLoading ? (
+                  <p className="field-hint" style={{ margin: 0 }}>Loading today&apos;s logs...</p>
+                ) : wasteLogsToday.length === 0 ? (
+                  <p className="field-hint" style={{ margin: 0 }}>No waste logged today yet.</p>
+                ) : (
+                  <div style={{ display: 'grid', gap: '6px', maxHeight: '150px', overflowY: 'auto' }}>
+                    {wasteLogsToday.map((log) => (
+                      <div
+                        key={log.waste_id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          background: '#fcf6ef',
+                          fontSize: '0.86rem',
+                        }}
+                      >
+                        <div>
+                          <strong>{log.tbl_Inventory?.item_name || `Item #${log.inventory_id}`}</strong>
+                          {log.notes ? <span style={{ color: 'var(--muted)' }}> · {log.notes}</span> : null}
+                        </div>
+                        <span style={{ fontWeight: 700, whiteSpace: 'nowrap', marginLeft: '10px' }}>
+                          {formatNum(log.quantity_wasted)} {log.unit || log.tbl_Inventory?.unit || 'pcs'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </form>
           </section>
         </div>
       )}

@@ -455,7 +455,12 @@ export default function StaffAccountsView({
     }
   }
 
+  function isProtectedOwnerAccount(acc) {
+    return !isOwner && String(acc?.role || '').trim().toLowerCase() === 'owner';
+  }
+
   function openEditModal(acc) {
+    if (isProtectedOwnerAccount(acc)) return;
     setEditError('');
     setShowEditPassword(false);
     setEditingAccount(acc);
@@ -514,6 +519,7 @@ export default function StaffAccountsView({
   }
 
   function openStatusModal(acc, action) {
+    if (isProtectedOwnerAccount(acc)) return;
     setStatusError('');
     setStatusPassword('');
     setShowStatusPassword(false);
@@ -696,14 +702,17 @@ export default function StaffAccountsView({
                             className="button button--primary button--small"
                             disabled={
                               acc.is_active === false ||
-                              Number(acc.user_id) === Number(user?.user_id ?? user?.id)
+                              Number(acc.user_id) === Number(user?.user_id ?? user?.id) ||
+                              isProtectedOwnerAccount(acc)
                             }
                             title={
-                              acc.is_active === false
-                                ? 'Reactivate account before editing role'
-                                : Number(acc.user_id) === Number(user?.user_id ?? user?.id)
-                                  ? 'You cannot change your own role'
-                                  : 'Edit staff role'
+                              isProtectedOwnerAccount(acc)
+                                ? 'Only an Owner can edit Owner accounts'
+                                : acc.is_active === false
+                                  ? 'Reactivate account before editing role'
+                                  : Number(acc.user_id) === Number(user?.user_id ?? user?.id)
+                                    ? 'You cannot change your own role'
+                                    : 'Edit staff role'
                             }
                             aria-label={`Edit role for ${getFullName(acc)}`}
                             onClick={() => openEditModal(acc)}
@@ -717,7 +726,12 @@ export default function StaffAccountsView({
                             <button
                               type="button"
                               className="button button--outline button--small"
-                              title="Reactivate account"
+                              disabled={isProtectedOwnerAccount(acc)}
+                              title={
+                                isProtectedOwnerAccount(acc)
+                                  ? 'Only an Owner can reactivate Owner accounts'
+                                  : 'Reactivate account'
+                              }
                               aria-label={`Reactivate ${getFullName(acc)}`}
                               onClick={() => openStatusModal(acc, 'reactivate')}
                             >
@@ -730,11 +744,16 @@ export default function StaffAccountsView({
                             <button
                               type="button"
                               className="button button--danger button--small"
-                              disabled={Number(acc.user_id) === Number(user?.user_id ?? user?.id)}
+                              disabled={
+                                Number(acc.user_id) === Number(user?.user_id ?? user?.id) ||
+                                isProtectedOwnerAccount(acc)
+                              }
                               title={
-                                Number(acc.user_id) === Number(user?.user_id ?? user?.id)
-                                  ? 'You cannot deactivate your own account'
-                                  : 'Deactivate account'
+                                isProtectedOwnerAccount(acc)
+                                  ? 'Only an Owner can delete Owner accounts'
+                                  : Number(acc.user_id) === Number(user?.user_id ?? user?.id)
+                                    ? 'You cannot deactivate your own account'
+                                    : 'Deactivate account'
                               }
                               aria-label={`Deactivate ${getFullName(acc)}`}
                               onClick={() => openStatusModal(acc, 'deactivate')}

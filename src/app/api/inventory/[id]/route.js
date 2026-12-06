@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabase } from '../../../../lib/supabase/server';
 import { createTableManagementContext, STAFF_ROLES } from '../../../../lib/tableside';
+import { getManilaTodayStr } from '../../../../lib/manilaDate';
 
 const LOW_STOCK_RATIO = 0.25;
 const MAX_CAS_RETRIES = 3;
@@ -383,6 +384,21 @@ export async function PATCH(request, { params }) {
         })
         .select()
         .single();
+    }
+
+    if (mode === 'out' && reason.toLowerCase() === 'damaged / wasted' && quantityChange < 0) {
+      const { error: wasteErr } = await supabase.from('tbl_WasteLog').insert({
+        inventory_id: inventoryId,
+        quantity_wasted: Math.abs(quantityChange),
+        unit: updated?.unit || 'pcs',
+        notes: note ? `Damaged / wasted: ${note}` : 'Damaged / wasted',
+        staff_id: actor.userId ? Number(actor.userId) : null,
+        waste_date: getManilaTodayStr(),
+        logged_at: new Date().toISOString(),
+      });
+      if (wasteErr) {
+        console.warn('PATCH /api/inventory/[id] waste log warning:', wasteErr.message);
+      }
     }
 
     return NextResponse.json({

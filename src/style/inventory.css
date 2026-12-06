@@ -236,6 +236,14 @@
   background: #fcf6ef;
 }
 
+.inventory-page .inv-table tbody tr.inv-row--expired {
+  background-color: rgba(192, 53, 42, 0.08);
+}
+
+.inventory-page .inv-table tbody tr.inv-row--expired:hover {
+  background-color: rgba(192, 53, 42, 0.14);
+}
+
 .inventory-page .inv-table td {
   padding: 12px 12px;
   font-size: 0.9rem;
