@@ -347,6 +347,53 @@ export default function useBillRequests() {
       }
     }
 
+    if (data !== null && data !== undefined) {
+      try {
+        const billingOutRaw = (bill.tables || []).map((t) => t.billing_out_at).find(Boolean);
+        const sessionEndIso = billingOutRaw
+          ? new Date(billingOutRaw).toISOString()
+          : new Date().toISOString();
+
+        const [assignRes, breakdownRes] = await Promise.all([
+          fetch('/api/cashier/orders/assign-transaction', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              transactionId: data,
+              tables: (bill.tables || []).map((t) => ({
+                table_id: t.table_id,
+                current_session_id: t.current_session_id ?? null,
+                start_time: t.start_time ?? null,
+              })),
+            }),
+          }),
+          fetch('/api/cashier/transactions/breakdown', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              transactionId: data,
+              baseTotal: bill.baseTotal ?? 0,
+              addonsTotal: bill.addonsTotal ?? 0,
+              penaltyTotal: bill.overtime?.totalPenalty ?? 0,
+              sessionStartTime: bill.seatedAt ? new Date(bill.seatedAt).toISOString() : null,
+              sessionEndTime: sessionEndIso,
+            }),
+          }),
+        ]);
+
+        if (!assignRes.ok) {
+          const errBody = await assignRes.json().catch(() => ({}));
+          console.error('Assign transaction_id to orders failed:', errBody.message || assignRes.status);
+        }
+        if (!breakdownRes.ok) {
+          const errBody = await breakdownRes.json().catch(() => ({}));
+          console.error('Save transaction breakdown failed:', errBody.message || breakdownRes.status);
+        }
+      } catch (err) {
+        console.error('Post-billing updates error:', err);
+      }
+    }
+
     await refresh();
     return data;
   }

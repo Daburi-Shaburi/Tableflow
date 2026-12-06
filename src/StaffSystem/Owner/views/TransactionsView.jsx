@@ -6,6 +6,12 @@ import { shiftManilaDate } from '../../../lib/ownerAnalytics';
 
 const PAGE_SIZE = 20;
 
+const DISCOUNT_LABELS = {
+  pwd: 'PWD',
+  senior: 'Senior Citizen',
+  both: 'PWD & Senior Citizen',
+};
+
 function formatPeso(amount) {
   return `₱${Number(amount || 0).toLocaleString('en-PH', {
     minimumFractionDigits: 2,
@@ -412,6 +418,15 @@ export default function TransactionsView({ isVisible }) {
                   <span className="tx-detail-label">Overtime Penalties</span>
                   <span className="tx-detail-value">{formatPeso(selectedTx.penaltyTotal)}</span>
                 </div>
+                {Number(selectedTx.discountAmount) > 0 && (
+                  <div className="tx-detail-row tx-detail-row--discount">
+                    <span className="tx-detail-label">
+                      {DISCOUNT_LABELS[selectedTx.discountType] || 'PWD / Senior'} Discount
+                      {selectedTx.discountPax > 0 ? ` (${selectedTx.discountPax} × 20%)` : ''}
+                    </span>
+                    <span className="tx-detail-value">−{formatPeso(selectedTx.discountAmount)}</span>
+                  </div>
+                )}
                 <div className="tx-detail-row tx-detail-row--total">
                   <span className="tx-detail-label">Total Amount</span>
                   <span className="tx-detail-value">{formatPeso(selectedTx.amount)}</span>

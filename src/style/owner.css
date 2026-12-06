@@ -653,6 +653,14 @@
   color: var(--muted);
   font-weight: 500;
 }
+.owner-page .tx-detail-row--discount .tx-detail-label {
+  color: #15803d;
+  font-weight: 600;
+}
+.owner-page .tx-detail-row--discount .tx-detail-value {
+  color: #15803d;
+  font-weight: 700;
+}
 .owner-page .tx-detail-row--total {
   background: #fcf6ef;
   border-top: 2px solid #ebd6c8;

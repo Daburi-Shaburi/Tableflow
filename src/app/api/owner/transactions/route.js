@@ -149,10 +149,16 @@ export async function GET(request) {
 
       const addonsTotal = Number(tx.addons_total) > 0 ? Number(tx.addons_total) : computedAddonsTotal;
       const penaltyTotal = Number(tx.penalty_total) || 0;
+      const discountAmount = Number(tx.discount_amount) || 0;
+      const discountPax = Number(tx.discount_pax) || 0;
+      const discountType = tx.discount_requested
+        ? String(tx.discount_requested).trim().toLowerCase()
+        : null;
+      const grossAmount = Number(tx.subtotal) > amount ? Number(tx.subtotal) : amount + discountAmount;
       const baseTotal =
         Number(tx.base_total) > 0
           ? Number(tx.base_total)
-          : Math.max(0, amount - addonsTotal - penaltyTotal);
+          : Math.max(0, grossAmount - addonsTotal - penaltyTotal);
       const pax =
         q?.pax && Number(q.pax) > 0
           ? Number(q.pax)
@@ -189,6 +195,9 @@ export async function GET(request) {
         baseTotal,
         addonsTotal,
         penaltyTotal,
+        discountAmount,
+        discountPax,
+        discountType,
         paymentMethod: paymentMethodStr || 'Cash',
         paymentProofUrl: tx.payment_proof_url || q?.payment_proof_url || null,
         status: txStatus,
