@@ -4,10 +4,13 @@ import { use, useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '../../../lib/supabase/client';
 import TablesideOrderView from '../../../TablesideOrder/TablesideOrderView';
 import TableSession from '../../../lib/tableside/models/TableSession';
-import { parseUtcTimestamp } from '../../../lib/manilaDate';
+import BillSentScreen from './BillSentScreen';
 
-const WARNING_MINUTES = 10;
+const WARNING_MINUTES = 15;
 const DEFAULT_LIMIT_MINUTES = 120;
+
+// What the order screen sends -> what we store for the cashier
+const DISCOUNT_VALUES = { Senior: 'senior', PWD: 'pwd', Both: 'both' };
 
 function formatRemaining(ms) {
   const total = Math.floor(Math.abs(ms) / 1000);
@@ -31,22 +34,8 @@ export default function CustomerTablesidePage({ params }) {
   const [toastText, setToastText] = useState('');
   const [paymentCompletedOpen, setPaymentCompletedOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [paymentProof, setPaymentProof] =
-    useState(null);
-  
-  const [uploadingProof, setUploadingProof] =
-    useState(false);
-  const [selectedPaymentMethod, setSelectedPaymentMethod] =
-    useState(null);
-  const [receiptUploaded, setReceiptUploaded] =
-    useState(false);
 
   const activeSessionIdRef = useRef(null);
-
-  useEffect(() => {
-    const tableNum = tableData?.table?.table_number;
-    document.title = tableNum ? `Table ${tableNum} | UNLTD199` : 'Tableside | UNLTD199';
-  }, [tableData?.table?.table_number]);
   const wasBillingOutRef = useRef(false);
 
   const showToast = useCallback((msg) => {
@@ -104,15 +93,8 @@ export default function CustomerTablesidePage({ params }) {
       if (!res.ok || !data.valid) {
         TableSession.clearStorage(token);
         activeSessionIdRef.current = null;
-        if (wasBillingOutRef.current) {
-          wasBillingOutRef.current = false;
-          setPaymentCompletedOpen(true);
-        }
         setInvalidToken(true);
-        setErrorMessage(
-          data.message ||
-            'This table session link has expired or is no longer valid. Please ask staff for a new QR code.'
-        );
+        setErrorMessage(data.message || 'Invalid table link.');
         return;
       }
 
@@ -276,7 +258,6 @@ export default function CustomerTablesidePage({ params }) {
         alert(result.message || 'Failed to place order.');
         if (result.notOccupied || result.sessionExpired) {
           await loadData();
-          setSelectedPaymentMethod(paymentMethod);
         }
         return false;
       }
@@ -296,25 +277,37 @@ export default function CustomerTablesidePage({ params }) {
   };
 
   // Send Bill Out ping to Front Desk / Cashier without changing database table_status
-  const handleRequestBillOut = async (
-    paymentMethod,
-    proofUrl = null
-  ) => {
+  const handleRequestBillOut = async (paymentMethod, proofUrl = null, discountType) => {
     if (!session || !tableData?.isOccupied) {
       await loadData();
       return false;
     }
 
     try {
+      // Tell the cashier which discount the guests are applying for (they verify the IDs).
+      if (discountType !== undefined) {
+        const discountRes = await fetch(`/api/tableside/${token}/discount`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ request: DISCOUNT_VALUES[discountType] || 'none' }),
+        });
+        if (!discountRes.ok) {
+          const discountResult = await discountRes.json().catch(() => ({}));
+          alert(discountResult.message || 'Could not send your discount request. Please try again.');
+          return false;
+        }
+      }
+
       const res = await fetch(`/api/tableside/${token}/bill-out`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sessionId: session.getSessionId(),
           paymentMethod,
-          proofUrl,
+          discountRequested: Boolean(discountType),
         }),
       });
+
       const result = await res.json();
       if (!res.ok || !result.success) {
         alert(result.message || 'Unable to send bill out request.');
@@ -333,8 +326,8 @@ export default function CustomerTablesidePage({ params }) {
     }
   };
 
-  // Send server-validated, rate-limited assistance request with customer's reason
-  const handleRequestAssistance = async (reason = '') => {
+  // Send server-validated, rate-limited assistance request
+  const handleRequestAssistance = async () => {
     if (!session || !tableData?.isOccupied) {
       await loadData();
       return false;
@@ -344,10 +337,7 @@ export default function CustomerTablesidePage({ params }) {
       const res = await fetch(`/api/tableside/${token}/assistance`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId: session.getSessionId(),
-          reason: String(reason || '').trim(),
-        }),
+        body: JSON.stringify({ sessionId: session.getSessionId() }),
       });
 
       const result = await res.json().catch(() => ({}));
@@ -359,7 +349,7 @@ export default function CustomerTablesidePage({ params }) {
         return false;
       }
 
-      return result.request || true;
+      return true;
     } catch (err) {
       console.error('Assistance request error:', err);
       showToast('Network error while requesting assistance.');
@@ -424,11 +414,11 @@ export default function CustomerTablesidePage({ params }) {
             style={{
               fontSize: '1.6rem',
               fontWeight: 800,
-              color: paymentCompletedOpen ? '#2e8b57' : '#6b2116',
+              color: '#6b2116',
               marginBottom: '12px',
             }}
           >
-            {paymentCompletedOpen ? 'Payment Completed' : 'Session Link Expired'}
+            Invalid table link
           </h1>
           <p
             style={{
@@ -438,10 +428,7 @@ export default function CustomerTablesidePage({ params }) {
               marginBottom: '24px',
             }}
           >
-            {paymentCompletedOpen
-              ? 'Your payment has been completed! Thank you for dining with us.'
-              : errorMessage ||
-                'This table session link has expired or is no longer active. Please ask Front Desk staff for a new QR code.'}
+            {errorMessage || 'Please ask staff for assistance.'}
           </p>
         </div>
       </div>
@@ -561,255 +548,23 @@ export default function CustomerTablesidePage({ params }) {
 
   // 3b. Customer confirmed Bill Out: show waiting page until Cashier confirms payment
   if (tableData.table.billing_out_ping) {
-    if (receiptUploaded) {
-
-      return (
-
-        <div
-          style={{
-            minHeight: '100vh',
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            background: '#fdf4e4',
-            padding: '24px',
-          }}
-        >
-
-          <div
-            style={{
-              maxWidth: '500px',
-              width: '100%',
-              background: '#fff',
-              borderRadius: '16px',
-              padding: '40px',
-              textAlign: 'center',
-              boxShadow:
-                '0 6px 24px rgba(0,0,0,.08)',
-            }}
-          >
-
-            <div
-              style={{
-                fontSize: '3rem',
-                marginBottom: '12px',
-              }}
-            >
-              ✅
-            </div>
-
-            <h1
-              style={{
-                color: '#166534',
-                marginBottom: '12px',
-              }}
-            >
-              Receipt Uploaded Successfully
-            </h1>
-
-            <p
-              style={{
-                color: '#666',
-                lineHeight: 1.6,
-              }}
-            >
-              Your GCash payment receipt has
-              been submitted.
-
-              <br />
-              <br />
-
-              Please wait while the cashier
-              verifies your payment.
-
-              You will automatically be notified
-              once verification is complete.
-            </p>
-
-          </div>
-
-        </div>
-
-      );
-    }
     return (
-      <div
-        id="table-bill-sent-screen"
-        style={{
-          minHeight: '100vh',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: '#fdf4e4',
-          color: '#2a1a14',
-          fontFamily: 'Inter, sans-serif',
-          padding: '24px',
-          textAlign: 'center',
-        }}
-      >
-        <div
-          style={{
-            maxWidth: '480px',
-            width: '100%',
-            backgroundColor: '#ffffff',
-            borderRadius: '16px',
-            padding: '40px 32px',
-            boxShadow: '0 4px 20px rgba(90, 40, 20, 0.12)',
-            border: '1px solid #ebd9c3',
-          }}
-        >
-          <p
-            style={{
-              fontSize: '0.88rem',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.08em',
-              color: '#9b4733',
-              margin: '0 0 10px',
-            }}
-          >
-            Table {tableData.table.table_number}
-          </p>
-          <h1
-            style={{
-              fontSize: '1.45rem',
-              fontWeight: 800,
-              color: '#6b2116',
-              lineHeight: 1.4,
-              margin: '0 0 12px',
-            }}
-          >
-            Payment Request Sent!
-          </h1>
-          {
-            true && (
-            <div
-              style={{
-                marginTop: '24px',
-                padding: '24px',
-                border: '2px dashed #d97706',
-                borderRadius: '16px',
-                background: '#fffaf3',
-                textAlign: 'center',
-              }}
-            >
-
-              <div
-                style={{
-                  fontSize: '2rem',
-                  marginBottom: '10px',
-                }}
-              >
-                📱
-              </div>
-
-              <h3
-                style={{
-                  margin: '0 0 8px',
-                  color: '#6b2116',
-                  fontSize: '1.15rem',
-                }}
-              >
-                Upload GCash Receipt
-              </h3>
-
-              <p
-                style={{
-                  color: '#666',
-                  marginBottom: '18px',
-                  lineHeight: 1.5,
-                }}
-              >
-                Once the cashier arrives and you complete your GCash payment,
-                upload a screenshot of your payment receipt below.
-              </p>
-
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/jpg"
-                onChange={(e) =>
-                  setPaymentProof(
-                    e.target.files?.[0] || null
-                  )
-                }
-              />
-
-              {paymentProof && (
-
-                <div
-                  style={{
-                    marginTop: '12px',
-                    padding: '10px',
-                    background: '#ecfdf5',
-                    borderRadius: '8px',
-                    color: '#166534',
-                    fontWeight: 600,
-                  }}
-                >
-                  ✅ {paymentProof.name}
-                </div>
-
-              )}
-
-              <button
-                disabled={!paymentProof || uploadingProof}
-                onClick={handleReceiptUpload}
-                style={{
-                  marginTop: '16px',
-                  width: '100%',
-                  maxWidth: '280px',
-                  padding: '12px',
-                  border: 'none',
-                  borderRadius: '10px',
-                  background: !paymentProof
-                    ? '#ccc'
-                    : '#f97316',
-                  color: '#fff',
-                  fontWeight: 700,
-                  cursor: !paymentProof
-                    ? 'not-allowed'
-                    : 'pointer',
-                }}
-              >
-                {uploadingProof
-                  ? 'Uploading...'
-                  : 'Upload Receipt'}
-              </button>
-
-            </div>
-
-          )}
-          <p
-            style={{
-              fontSize: '0.98rem',
-              color: '#8a7468',
-              lineHeight: 1.6,
-              margin: 0,
-            }}
-          >
-            The cashier has been notified and will proceed to your table shortly.
-
-            If you selected GCash, please complete your payment once the cashier arrives and upload your receipt below.
-          </p>
-        </div>
-      </div>
+      <BillSentScreen
+        token={token}
+        tableNumber={tableData.table.table_number}
+        tableId={tableData.table.id}
+        queueId={tableData.table.queue_id}
+      />
     );
   }
 
   // 4. Table is OCCUPIED: compute live remaining dining time from tbl_Table.start_time
-  //    (paused at billing_out_at once Billing Out has been requested)
   const limitMin =
     tableData.table.dining_time_limit > 0
       ? tableData.table.dining_time_limit
-      : tableData.billingConfig?.dining_limit_minutes || DEFAULT_LIMIT_MINUTES;
-  const startDate = parseUtcTimestamp(tableData.table.start_time);
-  const pausedDate = tableData.table.billing_out_ping
-    ? parseUtcTimestamp(tableData.table.billing_out_at)
-    : null;
-  const effectiveNow = pausedDate ? pausedDate.getTime() : now;
-  const remainingMs = startDate
-    ? startDate.getTime() + limitMin * 60000 - effectiveNow
+      : DEFAULT_LIMIT_MINUTES;
+  const remainingMs = tableData.table.start_time
+    ? new Date(tableData.table.start_time).getTime() + limitMin * 60000 - now
     : limitMin * 60000;
   const remainingTime = formatRemaining(remainingMs);
   const timerState =
@@ -820,68 +575,6 @@ export default function CustomerTablesidePage({ params }) {
         : 'normal';
   const warningMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
 
-  async function handleReceiptUpload() {
-
-    if (!paymentProof) {
-
-      alert(
-        'Please select a receipt.'
-      );
-
-      return;
-    }
-
-    try {
-
-      setUploadingProof(true);
-
-      const fileName =
-        `${Date.now()}-${paymentProof.name}`;
-
-      const { error } =
-        await supabase.storage
-          .from('payment-proofs')
-          .upload(
-            fileName,
-            paymentProof
-          );
-
-      if (error) throw error;
-
-      const { data } =
-        supabase.storage
-          .from('payment-proofs')
-          .getPublicUrl(
-            fileName
-          );
-
-      await supabase
-        .from('tbl_queue')
-        .update({
-          payment_proof_url:
-            data.publicUrl,
-        })
-        .eq(
-          'queue_id',
-          tableData.table.queue_id
-        );
-
-      setReceiptUploaded(true);
-
-    } catch (err) {
-
-      console.error(err);
-
-      alert(
-        'Upload failed.'
-      );
-
-    } finally {
-
-      setUploadingProof(false);
-
-    }
-  }
   return (
     <>
       <TablesideOrderView
@@ -891,9 +584,7 @@ export default function CustomerTablesidePage({ params }) {
         timerState={timerState}
         warningMinutes={warningMinutes}
         table={tableData.table}
-        billingConfig={tableData.billingConfig}
-        effectiveNow={effectiveNow}
-        isClosed={false}
+        isClosed={remainingMs <= 0}
         billingOutRequested={Boolean(tableData.table.billing_out_ping)}
         menu={tableData.menu || []}
         orders={orders}

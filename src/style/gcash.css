@@ -1,0 +1,263 @@
+/* ---------- Customer: bill sent / GCash receipt screen ---------- */
+.gcash-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #fdf4e4;
+  color: #2a1a14;
+  text-align: center;
+}
+
+.gcash-card {
+  width: 100%;
+  max-width: 480px;
+  background: #fff;
+  border: 1px solid #ebd9c3;
+  border-radius: 16px;
+  padding: 32px 24px;
+  box-shadow: 0 4px 20px rgba(90, 40, 20, 0.12);
+}
+.gcash-card--wide {
+  max-width: 520px;
+}
+
+.gcash-step-pill {
+  display: inline-block;
+  margin-bottom: 12px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #fde8c8;
+  color: #8a4b00;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.gcash-step-pill--ready {
+  background: #e3f4e8;
+  color: #1a7f37;
+}
+
+.gcash-spinner {
+  width: 42px;
+  height: 42px;
+  margin: 4px auto 14px;
+  border-radius: 50%;
+  border: 4px solid #f2decb;
+  border-top-color: #9b3d28;
+  animation: gcash-spin 0.9s linear infinite;
+}
+@keyframes gcash-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.gcash-wait-box {
+  text-align: left;
+  margin: 14px 0 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #fff6e6;
+  border: 1px solid #e8c48f;
+  color: #5a3a2e;
+}
+.gcash-wait-box strong {
+  display: block;
+  margin-bottom: 6px;
+  color: #6b2116;
+  font-size: 0.95rem;
+}
+.gcash-wait-box p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #6b5346;
+}
+
+.gcash-live-note {
+  margin-bottom: 0 !important;
+  font-size: 0.85rem !important;
+  color: #9b7f70 !important;
+}
+
+.gcash-discount-ok {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eef9f0;
+  border: 1px solid #b7e1c1;
+  color: #1a7f37 !important;
+  font-weight: 600;
+  font-size: 0.92rem !important;
+}
+.gcash-discount-none {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8f2ec;
+  border: 1px solid #e5d5c6;
+  color: #6b5346 !important;
+  font-weight: 600;
+  font-size: 0.92rem !important;
+}
+
+.gcash-breakdown {
+  text-align: left;
+  margin: 14px 0 18px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #fdf8f2;
+  border: 1px solid #ebd9c3;
+}
+.gcash-breakdown__title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #9b4733;
+  margin-bottom: 10px;
+}
+.gcash-breakdown__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 0.94rem;
+  color: #3d2820;
+}
+.gcash-breakdown__row--sub {
+  color: #7a6459;
+}
+.gcash-breakdown__row--discount {
+  color: #1a7f37;
+  font-weight: 700;
+}
+.gcash-breakdown__row--total {
+  padding-top: 6px;
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: #6b2116;
+}
+.gcash-breakdown__row--total strong {
+  font-size: 1.25rem;
+}
+.gcash-breakdown__divider {
+  border-top: 1px dashed #dfc8b2;
+  margin: 8px 0;
+}
+
+.gcash-paid-total {
+  font-size: 1.05rem !important;
+  color: #2a1a14 !important;
+}
+
+.gcash-upload-label {
+  display: block;
+  text-align: left;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #5a1d16;
+  margin-bottom: 4px;
+}
+
+.gcash-card__table {
+  margin: 0 0 10px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9b4733;
+}
+
+.gcash-card h1 { margin: 0 0 12px; font-size: 1.45rem; font-weight: 800; color: #6b2116; line-height: 1.4; }
+.gcash-card p { margin: 0 0 12px; font-size: 0.98rem; color: #8a7468; line-height: 1.6; }
+
+.gcash-steps { text-align: left; margin: 0 0 16px; padding-left: 20px; color: #5a3a2e; line-height: 1.6; }
+
+.gcash-warn { padding: 10px 12px; border-radius: 10px; background: #fdeeee; color: #a02a24 !important; font-weight: 600; }
+.gcash-error { color: #b3261e !important; font-weight: 600; }
+.gcash-ok { color: #1a7f37 !important; font-weight: 700; }
+
+.gcash-file { display: block; width: 100%; margin: 8px 0 12px; }
+.gcash-preview { display: block; max-width: 100%; max-height: 280px; margin: 0 auto 12px; border-radius: 10px; border: 1px solid #ebd9c3; }
+
+.gcash-btn {
+  width: 100%;
+  padding: 14px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #fff;
+  background: #9b3d28;
+  border: none;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.gcash-btn:disabled { opacity: 0.55; cursor: default; }
+
+/* ---------- Cashier: GCash verification panel ---------- */
+.bill-req__proof {
+  display: inline-block;
+  margin: 4px 4px 4px 0;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #e3efff;
+  color: #1c4fa0;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.bill-req__proof--ready {
+  background: #d8ebff;
+  color: #0f3f91;
+  box-shadow: inset 0 0 0 1px #8ab4f8;
+}
+.bill-req__proof--verified {
+  background: #e3f4e8;
+  color: #1a7f37;
+}
+
+.gcash-panel {
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border: 2px solid #9db9ee;
+  border-radius: 12px;
+  background: #f1f6ff;
+}
+.gcash-panel--verified { border-color: #7bbf8a; background: #eef9f0; }
+.gcash-panel--locked { border-color: #d9cdc3; background: #f8f4f0; }
+
+.gcash-panel__qr-note {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #e3efff;
+  color: #1c4fa0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.gcash-panel__head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.gcash-panel__head span { color: #6b5d55; font-size: 0.9rem; }
+.gcash-panel__hint { font-size: 0.88rem; color: #6b5d55; margin-bottom: 10px; }
+
+.gcash-panel__thumb { display: block; margin: 0 auto 10px; text-align: center; }
+.gcash-panel__thumb img {
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: 10px;
+  border: 1px solid #c9d7f2;
+  background: #fff;
+}
+.gcash-panel__thumb small { display: block; margin-top: 4px; color: #6b5d55; }
+
+.gcash-panel__actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.gcash-panel__actions .btn { flex: 1; }
+
+.gcash-link {
+  border: none;
+  background: none;
+  color: #9b3d28;
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: inherit;
+  padding: 0;
+}

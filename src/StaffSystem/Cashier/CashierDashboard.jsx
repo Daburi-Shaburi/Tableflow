@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import '../../style/cashier.css';
 import '../../style/cashier-responsive.css';
+import '../../style/cashier-discount.css';
+import '../../style/gcash.css';
 import { useStaffHeader } from '../Shared/useStaffHeader';
 import TransactionHistory from './TransactionHistory';
 import useBillRequests, {
+  DISCOUNT_LABELS,
   PRICE_PER_PAX,
+  computeDiscount,
+  discountPerPerson,
   formatDuration,
   formatPeso,
 } from './hooks/useBillRequests';
@@ -85,10 +90,191 @@ function AddonRows({ items, total }) {
   return null;
 }
 
+function DiscountPanel({
+  request,
+  maxPax,
+  grossTotal = 0,
+  isGcash = false,
+  decision,
+  busy = false,
+  onApprove,
+  onReject,
+  onUndo,
+}) {
+  const [pax, setPax] = useState(() => (decision?.pax > 0 ? decision.pax : 1));
+  const safePax = Math.min(Math.max(1, Number(pax) || 1), maxPax);
+  const previewDiscount = computeDiscount(safePax);
+  const previewTotal = Math.max(0, Math.round((grossTotal - previewDiscount) * 100) / 100);
+
+  return (
+    <div className={`discount-panel ${decision ? `discount-panel--${decision.status}` : ''}`}>
+      <div className="discount-panel__head">
+        <strong>
+          {isGcash ? 'Step 1 · ' : ''}
+          ID Verification: {DISCOUNT_LABELS[request] || request}
+        </strong>
+        <span>20% per eligible person ({formatPeso(discountPerPerson())} each)</span>
+      </div>
+
+      {!decision && (
+        <>
+          <p className="discount-panel__hint">
+            Manually verify each customer&apos;s valid ID first. Enter the number of discounted
+            customers (1 to {maxPax}), then send the updated bill to the customer&apos;s screen.
+          </p>
+          <div className="discount-panel__controls">
+            <button
+              type="button"
+              className="discount-step"
+              aria-label="Fewer people"
+              disabled={busy}
+              onClick={() => setPax(Math.max(1, safePax - 1))}
+            >
+              −
+            </button>
+            <input
+              type="number"
+              min="1"
+              max={maxPax}
+              value={pax}
+              disabled={busy}
+              onChange={(e) => setPax(e.target.value)}
+              aria-label="Discounted customers"
+            />
+            <button
+              type="button"
+              className="discount-step"
+              aria-label="More people"
+              disabled={busy}
+              onClick={() => setPax(Math.min(maxPax, safePax + 1))}
+            >
+              +
+            </button>
+            <span className="discount-panel__preview">
+              −{formatPeso(previewDiscount)}
+              {grossTotal > 0 ? ` · New bill ${formatPeso(previewTotal)}` : ''}
+            </span>
+          </div>
+          <div className="discount-panel__actions">
+            <button type="button" className="btn secondary" disabled={busy} onClick={onReject}>
+              {busy ? 'Saving…' : 'Reject (No Valid ID)'}
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={busy}
+              onClick={() => onApprove(safePax)}
+            >
+              {busy ? 'Updating…' : isGcash ? 'Apply & Update Customer Bill' : 'Approve discount'}
+            </button>
+          </div>
+        </>
+      )}
+
+      {decision?.status === 'approved' && (
+        <p className="discount-panel__result">
+          Verified for {decision.pax} {decision.pax === 1 ? 'customer' : 'customers'} · −
+          {formatPeso(computeDiscount(decision.pax))}
+          {isGcash ? ' · Customer screen updated.' : ''}{' '}
+          <button type="button" className="discount-link" disabled={busy} onClick={onUndo}>
+            Change
+          </button>
+        </p>
+      )}
+
+      {decision?.status === 'rejected' && (
+        <p className="discount-panel__result">
+          Rejected (0 eligible). Full price applies.{isGcash ? ' Customer screen updated.' : ''}{' '}
+          <button type="button" className="discount-link" disabled={busy} onClick={onUndo}>
+            Change
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function GcashPanel({ bill, amountDue, waitingForDiscount = false, busy, onReview }) {
+  const status = bill.paymentProofStatus;
+  const url = bill.paymentProofUrl;
+  const hasDiscountStep = Boolean(bill.discountRequest);
+
+  return (
+    <div
+      className={`gcash-panel ${
+        status === 'verified'
+          ? 'gcash-panel--verified'
+          : waitingForDiscount
+            ? 'gcash-panel--locked'
+            : ''
+      }`}
+    >
+      <div className="gcash-panel__head">
+        <strong>{hasDiscountStep ? 'Step 2 · GCash Payment' : 'GCash payment'}</strong>
+        <span>Amount to receive: {formatPeso(amountDue)}</span>
+      </div>
+
+      {waitingForDiscount ? (
+        <p className="gcash-panel__hint">
+          Complete Step 1 (ID Verification) above first. Once you enter the number of discounted
+          customers, the customer&apos;s screen will show their updated bill and GCash screenshot
+          upload field.
+        </p>
+      ) : status === 'verified' ? (
+        <p className="gcash-panel__hint">
+          Verified ✓{' '}
+          {url && (
+            <a className="gcash-link" href={url} target="_blank" rel="noreferrer">
+              View receipt
+            </a>
+          )}{' '}
+          <button type="button" className="gcash-link" disabled={busy} onClick={() => onReview('pending')}>
+            Undo
+          </button>
+        </p>
+      ) : url && status !== 'rejected' ? (
+        <>
+          <a className="gcash-panel__thumb" href={url} target="_blank" rel="noreferrer">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={url} alt="Customer's GCash receipt" />
+            <small>Tap to open full size</small>
+          </a>
+          <p className="gcash-panel__hint">
+            Check that the amount ({formatPeso(amountDue)}) and reference number match your GCash
+            app, then verify.
+          </p>
+          <div className="gcash-panel__actions">
+            <button type="button" className="btn secondary" disabled={busy} onClick={() => onReview('rejected')}>
+              Reject receipt
+            </button>
+            <button type="button" className="btn primary" disabled={busy} onClick={() => onReview('verified')}>
+              Mark as verified
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="gcash-panel__qr-note">
+            Present the printed GCash QR code to {tableLabel(bill)} so the customer can pay{' '}
+            <strong>{formatPeso(amountDue)}</strong>.
+          </p>
+          <p className="gcash-panel__hint">
+            {status === 'rejected'
+              ? 'Receipt rejected. Waiting for the customer to upload a clearer GCash screenshot…'
+              : 'Waiting for the customer to upload their GCash invoice screenshot…'}
+          </p>
+          <button type="button" className="gcash-link" disabled={busy} onClick={() => onReview('verified')}>
+            Verify without a screenshot
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 function ReceiptContent({ receipt, paper = 80 }) {
   if (!receipt) return null;
-  const basePaxPrice = receipt.basePaxPrice ?? PRICE_PER_PAX;
-  const baseTotal = receipt.baseTotal ?? receipt.pax * basePaxPrice;
+  const baseTotal = receipt.baseTotal ?? receipt.pax * PRICE_PER_PAX;
   const items = receipt.addonItems || [];
 
   return (
@@ -109,7 +295,7 @@ function ReceiptContent({ receipt, paper = 80 }) {
 
       <div className="th-hr" />
       <div className="th-row">
-        <span>{receipt.pax} x {formatPeso(basePaxPrice)}</span>
+        <span>{receipt.pax} x {formatPeso(PRICE_PER_PAX)}</span>
         <span>{formatPeso(baseTotal)}</span>
       </div>
       {items.length > 0
@@ -125,12 +311,19 @@ function ReceiptContent({ receipt, paper = 80 }) {
               <span>{formatPeso(receipt.addonsTotal)}</span>
             </div>
           )}
-      {(receipt.overtime?.lineItems || []).map((it) => (
-        <div className="th-row" key={it.key}>
-          <span>{it.quantity} x {it.name}</span>
-          <span>{formatPeso(it.subtotal)}</span>
-        </div>
-      ))}
+
+      {receipt.discount?.status === 'approved' && Number(receipt.discount.amount) > 0 && (
+        <>
+          <div className="th-hr" />
+          <div className="th-row"><span>Subtotal</span><span>{formatPeso(receipt.grossTotal)}</span></div>
+          <div className="th-row">
+            <span>
+              {DISCOUNT_LABELS[receipt.discount.requested] || 'Discount'} 20% x {receipt.discount.pax}
+            </span>
+            <span>-{formatPeso(receipt.discount.amount)}</span>
+          </div>
+        </>
+      )}
 
       <div className="th-hr" />
       <div className="th-row th-bold th-big"><span>TOTAL</span><span>{formatPeso(receipt.total)}</span></div>
@@ -157,8 +350,129 @@ export default function CashierDashboard({ user, onLogout, staffId = null }) {
   const [mounted, setMounted] = useState(false);
 useEffect(() => setMounted(true), []);
 
-  const { bills, loading, error, now, completeBilling } = useBillRequests();
+  const {
+    bills,
+    loading,
+    error,
+    now,
+    completeBilling,
+    reviewPaymentProof,
+    saveDiscountDecision,
+  } = useBillRequests();
   const selectedBill = bills.find((b) => b.key === selectedKey) ?? null;
+
+  // Fallback local decision cache only for bills without a queueId; queued bills persist in DB
+  const [localDecisions, setLocalDecisions] = useState({});
+  const [discountBusy, setDiscountBusy] = useState(false);
+  const [proofBusy, setProofBusy] = useState(false);
+  const [toasts, setToasts] = useState([]);
+  const seenBillsRef = useRef(null);
+
+  const pushToast = useCallback((message, tone = 'info') => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev, { id, message, tone }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 5000);
+  }, []);
+
+  // Notify cashier when a new bill request arrives or a customer uploads a GCash screenshot
+  useEffect(() => {
+    if (loading) return;
+    const prevMap = seenBillsRef.current;
+    const nextMap = new Map(
+      bills.map((b) => [
+        b.key,
+        {
+          proofUrl: b.paymentProofUrl || null,
+          proofStatus: b.paymentProofStatus || null,
+        },
+      ])
+    );
+
+    if (prevMap) {
+      for (const b of bills) {
+        const prev = prevMap.get(b.key);
+        if (!prev) {
+          const details = [];
+          if (b.paymentMethod) details.push(b.paymentMethod);
+          if (b.discountRequest && !b.discountDecision) {
+            details.push(`verify ${DISCOUNT_LABELS[b.discountRequest] || b.discountRequest} IDs`);
+          }
+          pushToast(
+            `${tableLabel(b)} requested Bill Out${details.length ? ` (${details.join(' · ')})` : ''}.`,
+            'info'
+          );
+        } else if (
+          b.paymentProofUrl &&
+          b.paymentProofStatus === 'pending' &&
+          (prev.proofUrl !== b.paymentProofUrl || prev.proofStatus !== 'pending')
+        ) {
+          pushToast(`${tableLabel(b)} uploaded a GCash screenshot — ready to verify.`, 'success');
+        }
+      }
+    }
+
+    seenBillsRef.current = nextMap;
+  }, [bills, loading, pushToast]);
+
+  const decisionKey = selectedBill ? `${selectedBill.key}:${selectedBill.discountRequest || ''}` : null;
+  const decision = selectedBill
+    ? selectedBill.discountDecision ?? (decisionKey ? localDecisions[decisionKey] ?? null : null)
+    : null;
+  const discountAmount = decision?.status === 'approved' ? computeDiscount(decision.pax) : 0;
+  const amountDue = selectedBill ? Math.max(0, selectedBill.total - discountAmount) : 0;
+  const needsDecision = Boolean(selectedBill?.discountRequest) && !decision;
+  const needsProofCheck =
+    selectedBill?.paymentMethod === 'GCash' && selectedBill?.paymentProofStatus !== 'verified';
+
+  async function reviewProof(status) {
+    if (!selectedBill || proofBusy) return;
+    setProofBusy(true);
+    await reviewPaymentProof(selectedBill, status);
+    setProofBusy(false);
+  }
+
+  async function applyDiscountDecision(status, pax = 0) {
+    if (!selectedBill || discountBusy) return;
+    setDiscountBusy(true);
+    const result = await saveDiscountDecision(selectedBill, { status, pax });
+    setDiscountBusy(false);
+    if (!result) return;
+
+    if (!selectedBill.queueId && decisionKey) {
+      if (status === 'pending') {
+        setLocalDecisions((prev) => {
+          const copy = { ...prev };
+          delete copy[decisionKey];
+          return copy;
+        });
+      } else {
+        setLocalDecisions((prev) => ({
+          ...prev,
+          [decisionKey]: { status: result.status, pax: result.discountPax },
+        }));
+      }
+    }
+
+    if (status === 'approved') {
+      pushToast(
+        `${tableLabel(selectedBill)} bill updated with discount for ${pax} ${pax === 1 ? 'customer' : 'customers'}.`,
+        'success'
+      );
+    } else if (status === 'rejected') {
+      pushToast(`${tableLabel(selectedBill)} discount rejected. Customer screen updated.`, 'info');
+    }
+  }
+
+  function clearLocalDecision() {
+    if (!decisionKey) return;
+    setLocalDecisions((prev) => {
+      const copy = { ...prev };
+      delete copy[decisionKey];
+      return copy;
+    });
+  }
 
   function openBill(bill) {
   setSelectedKey(bill.key);
@@ -188,18 +502,36 @@ function closeAll() {
 
   async function handleConfirmPayment() {
     const billToPay = selectedBill;
-    if (!billToPay || isPaying) return;
+    if (!billToPay || isPaying || needsDecision || needsProofCheck) return;
     const paymentMethod = billToPay.paymentMethod || 'Cash';
     setIsPaying(true);
     const resolvedStaffId = staffId ?? user?.id ?? user?.user_id ?? null;
+    const discount = billToPay.discountRequest
+      ? {
+          requested: billToPay.discountRequest,
+          status: decision?.status === 'approved' ? 'approved' : 'rejected',
+          pax: decision?.status === 'approved' ? decision.pax : 0,
+          amount: discountAmount,
+        }
+      : null;
     const transactionId = await completeBilling(billToPay, {
       paymentMethod,
       staffId: resolvedStaffId,
+      discount,
     });
     setIsPaying(false);
     if (transactionId === null || transactionId === undefined) return;
 
-    setReceipt({ ...billToPay, transactionId, paymentMethod, paidAt: Date.now() });
+    setReceipt({
+      ...billToPay,
+      transactionId,
+      paymentMethod,
+      paidAt: Date.now(),
+      discount,
+      grossTotal: billToPay.total,
+      total: amountDue,
+    });
+    clearLocalDecision();
     setActiveModal('receipt');
   }
 
@@ -337,27 +669,72 @@ function closeAll() {
           )}
 
           <div className="bill-grid" id="billGrid">
-            {bills.map((bill) => (
-              <button
-                key={bill.key}
-                type="button"
-                className="bill-req"
-                onClick={() => openBill(bill)}
-              >
-                <span className="bill-req__table">{tableLabel(bill)}</span>
-                {bill.customerName && (
-                  <span className="bill-req__meta">{bill.customerName}</span>
-                )}
-                <span className="bill-req__meta">
-                  {bill.queueNumber ? `${bill.queueNumber} · ` : ''}
-                  {paxLabel(bill.pax)}
-                </span>
-                <span className="bill-req__total">{formatPeso(bill.total)}</span>
-                <span className="bill-req__meta">
-                  Dined {formatDuration(bill.seatedAt, now)}
-                </span>
-              </button>
-            ))}
+            {bills.map((bill) => {
+              const cardKey = `${bill.key}:${bill.discountRequest || ''}`;
+              const cardDecision = bill.discountDecision ?? localDecisions[cardKey] ?? null;
+              const cardWaitingForId = Boolean(bill.discountRequest) && !cardDecision;
+              const cardDiscountAmount =
+                cardDecision?.status === 'approved' ? computeDiscount(cardDecision.pax) : 0;
+              const cardAmountDue = Math.max(0, bill.total - cardDiscountAmount);
+
+              return (
+                <button
+                  key={bill.key}
+                  type="button"
+                  className="bill-req"
+                  onClick={() => openBill(bill)}
+                >
+                  <span className="bill-req__table">{tableLabel(bill)}</span>
+                  {bill.customerName && (
+                    <span className="bill-req__meta">{bill.customerName}</span>
+                  )}
+                  <span className="bill-req__meta">
+                    {bill.queueNumber ? `${bill.queueNumber} · ` : ''}
+                    {paxLabel(bill.pax)}
+                  </span>
+                  {bill.discountRequest && (
+                    <span
+                      className={`bill-req__discount ${
+                        cardDecision?.status === 'approved'
+                          ? 'bill-req__discount--done'
+                          : cardDecision?.status === 'rejected'
+                            ? 'bill-req__discount--rejected'
+                            : ''
+                      }`}
+                    >
+                      {cardWaitingForId
+                        ? `Verify IDs: ${DISCOUNT_LABELS[bill.discountRequest] || bill.discountRequest}`
+                        : cardDecision?.status === 'approved'
+                          ? `Discount: ${cardDecision.pax} pax (−${formatPeso(cardDiscountAmount)})`
+                          : 'Discount: 0 eligible'}
+                    </span>
+                  )}
+                  {bill.paymentMethod === 'GCash' && (
+                    <span
+                      className={`bill-req__proof ${
+                        bill.paymentProofStatus === 'verified'
+                          ? 'bill-req__proof--verified'
+                          : bill.paymentProofUrl && bill.paymentProofStatus !== 'rejected'
+                            ? 'bill-req__proof--ready'
+                            : ''
+                      }`}
+                    >
+                      {cardWaitingForId
+                        ? 'GCash · Pending ID check'
+                        : bill.paymentProofStatus === 'verified'
+                          ? 'GCash verified'
+                          : bill.paymentProofUrl && bill.paymentProofStatus !== 'rejected'
+                            ? 'GCash receipt uploaded'
+                            : 'Show QR · Waiting for receipt'}
+                    </span>
+                  )}
+                  <span className="bill-req__total">{formatPeso(cardAmountDue)}</span>
+                  <span className="bill-req__meta">
+                    Dined {formatDuration(bill.seatedAt, now)}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </section>
       </main>
@@ -400,68 +777,44 @@ function closeAll() {
                   <span>{formatDuration(selectedBill.seatedAt, now)}</span>
                 </div>
                 <div className="pay-row">
-                  <span>{selectedBill.pax} × {formatPeso(selectedBill.basePaxPrice ?? PRICE_PER_PAX)}</span>
+                  <span>{selectedBill.pax} × {formatPeso(PRICE_PER_PAX)}</span>
                   <span>{formatPeso(selectedBill.baseTotal)}</span>
                 </div>
                 <AddonRows items={selectedBill.addonItems} total={selectedBill.addonsTotal} />
-                {(selectedBill.overtime?.lineItems || []).map((it) => (
-                  <div className="pay-row" key={it.key}>
-                    <span>{it.quantity} × {it.name}</span>
-                    <span>{formatPeso(it.subtotal)}</span>
+                {discountAmount > 0 && (
+                  <div className="pay-row pay-row--discount">
+                    <span>
+                      {DISCOUNT_LABELS[selectedBill.discountRequest] || 'Discount'} ({decision.pax} × 20%)
+                    </span>
+                    <span>−{formatPeso(discountAmount)}</span>
                   </div>
-                ))}
+                )}
                 <div className="pay-row">
                   <span>Payment method</span>
                   <span>{selectedBill.paymentMethod || 'Cash'}</span>
-                  {selectedBill?.paymentMethod === 'GCash' &&
-                    !selectedBill?.paymentProofUrl && (
-                      <div
-                        style={{
-                          marginTop: '10px',
-                          color: '#d97706',
-                          fontWeight: 600,
-                        }}
-                      >
-                        Waiting for customer receipt...
-                      </div>
-                    )}
                 </div>
-                {selectedBill?.paymentMethod?.toLowerCase() === 'gcash' &&
-                selectedBill?.paymentProofUrl && (
-                  <div
-                    style={{
-                      marginTop: '14px',
-                      padding: '12px',
-                      border: '1px solid #e5e7eb',
-                      borderRadius: '8px',
-                      background: '#fafafa',
-                    }}
-                  >
-                    <strong>GCash Payment Receipt</strong>
-
-                    <div style={{ marginTop: '10px' }}>
-                      <img
-                        src={selectedBill.paymentProofUrl}
-                        alt="GCash Receipt"
-                        style={{
-                          width: '100%',
-                          maxWidth: '320px',
-                          border: '1px solid #ddd',
-                          borderRadius: '8px',
-                        }}
-                      />
-                    </div>
-
-                    <div style={{ marginTop: '10px' }}>
-                      <a
-                        href={selectedBill.paymentProofUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Open Full Receipt
-                      </a>
-                    </div>
-                  </div>
+                {selectedBill.discountRequest && (
+                  <DiscountPanel
+                    key={`${decisionKey}:${decision?.status || 'pending'}:${decision?.pax || 0}`}
+                    request={selectedBill.discountRequest}
+                    maxPax={selectedBill.pax}
+                    grossTotal={selectedBill.total}
+                    isGcash={selectedBill.paymentMethod === 'GCash'}
+                    decision={decision}
+                    busy={discountBusy}
+                    onApprove={(pax) => applyDiscountDecision('approved', pax)}
+                    onReject={() => applyDiscountDecision('rejected', 0)}
+                    onUndo={() => applyDiscountDecision('pending', 0)}
+                  />
+                )}
+                {selectedBill.paymentMethod === 'GCash' && (
+                  <GcashPanel
+                    bill={selectedBill}
+                    amountDue={amountDue}
+                    waitingForDiscount={needsDecision}
+                    busy={proofBusy}
+                    onReview={reviewProof}
+                  />
                 )}
               </>
             )}
@@ -469,13 +822,13 @@ function closeAll() {
           <div className="modal-foot">
             <div className="foot-total">
               <span>Total due</span>
-              <strong id="payTotal">{formatPeso(selectedBill?.total)}</strong>
+              <strong id="payTotal">{formatPeso(amountDue)}</strong>
             </div>
             <button
               className="btn primary"
               id="confirmPayBtn"
               type="button"
-              disabled={!selectedBill || isPaying}
+              disabled={!selectedBill || isPaying || needsDecision || needsProofCheck}
               onClick={handleConfirmPayment}
             >
               <CashierIcon name="check" />
@@ -573,7 +926,14 @@ function closeAll() {
         </div>
       </div>
 
-      <div className="toasts" id="toasts" aria-live="polite" />
+      <div className="toasts" id="toasts" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast ${t.tone === 'info' ? 'info' : ''}`}>
+            <CashierIcon name={t.tone === 'info' ? 'receipt' : 'check'} />
+            <span>{t.message}</span>
+          </div>
+        ))}
+      </div>
       {/* Print copy: rendered straight under <body> and sized to the thermal paper */}
       {mounted &&
         createPortal(

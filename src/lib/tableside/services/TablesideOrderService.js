@@ -168,6 +168,7 @@ export default class TablesideOrderService {
       sessionId = null,
       paymentMethod = 'cash',
       proofUrl = null,
+      discountRequested = undefined,
     } = {}
   ) {
     const table = await this.getTableByToken(token);
@@ -205,6 +206,7 @@ export default class TablesideOrderService {
       {
         paymentMethod,
         paymentProofUrl: proofUrl,
+        discountRequested,
       }
     );
     await this.#orderRepo.cancelPendingOrdersForSession(table.getId(), activeSessionId);

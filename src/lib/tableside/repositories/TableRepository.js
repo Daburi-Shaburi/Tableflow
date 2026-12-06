@@ -352,24 +352,34 @@ export default class TableRepository {
     {
       paymentMethod = 'cash',
       paymentProofUrl = null,
+      discountRequested = undefined,
     } = {}
   ) {
     const numId = table.getId();
+    const isBillingOut = table.hasBillingOutPing();
+    const normalizedMethod = String(paymentMethod || 'cash').trim().toLowerCase();
     const corePayload = {
       table_status: table.getStatus(),
       start_time: table.getStartTime(),
       is_active: table.isOccupied(),
       queue_id: table.getQueueId(),
-      billing_out_ping: table.hasBillingOutPing(),
+      billing_out_ping: isBillingOut,
+    };
+
+    const extendedPayload = {
+      ...corePayload,
+      token: table.getToken(),
+      current_session_id: table.getCurrentSessionId(),
+      ...(isBillingOut
+        ? { payment_method: normalizedMethod }
+        : !table.isOccupied()
+          ? { payment_method: null }
+          : {}),
     };
 
     let updateRes = await this.#supabase
       .from('tbl_Table')
-      .update({
-        ...corePayload,
-        token: table.getToken(),
-        current_session_id: table.getCurrentSessionId(),
-      })
+      .update(extendedPayload)
       .eq('table_id', numId)
       .select()
       .single();
@@ -390,16 +400,19 @@ export default class TableRepository {
     }
 
     const savedRow = updateRes.data;
-    if (
-      savedRow.queue_id &&
-      (paymentMethod || paymentProofUrl)
-    ) {
+    if (isBillingOut && savedRow.queue_id) {
+      const queueUpdate = {
+        payment_method: normalizedMethod,
+      };
+      if (paymentProofUrl !== null && paymentProofUrl !== undefined) {
+        queueUpdate.payment_proof_url = paymentProofUrl;
+      }
+      if (typeof discountRequested === 'boolean') {
+        queueUpdate.discount_requested = discountRequested;
+      }
       await this.#supabase
         .from('tbl_queue')
-        .update({
-          payment_method: paymentMethod,
-          payment_proof_url: paymentProofUrl,
-        })
+        .update(queueUpdate)
         .eq('queue_id', savedRow.queue_id);
     }
     if (table.getToken()) {

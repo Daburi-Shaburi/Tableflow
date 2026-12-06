@@ -9,6 +9,7 @@ let MEMORY_STATE = {
   sessions: {},
   orderSessions: {},
   billingPings: {},
+  discountDecisions: {},
   assistanceReasons: {},
   calledQueue: null,
 };
@@ -34,6 +35,10 @@ export default class LocalStateStore {
           billingPings:
             parsed?.billingPings && typeof parsed.billingPings === 'object'
               ? parsed.billingPings
+              : {},
+          discountDecisions:
+            parsed?.discountDecisions && typeof parsed.discountDecisions === 'object'
+              ? parsed.discountDecisions
               : {},
           assistanceReasons:
             parsed?.assistanceReasons && typeof parsed.assistanceReasons === 'object'
@@ -78,6 +83,7 @@ export default class LocalStateStore {
     delete state.tokens[key];
     delete state.sessions[key];
     delete state.billingPings[key];
+    delete state.discountDecisions[key];
     LocalStateStore.#write(state);
   }
 
@@ -92,10 +98,12 @@ export default class LocalStateStore {
     if (!sessionId) {
       delete state.sessions[key];
       delete state.billingPings[key];
+      delete state.discountDecisions[key];
     } else {
       const prev = state.sessions[key];
       if (prev?.sessionId && prev.sessionId !== String(sessionId)) {
         delete state.billingPings[key];
+        delete state.discountDecisions[key];
       }
       state.sessions[key] = {
         sessionId: String(sessionId),
@@ -115,6 +123,10 @@ export default class LocalStateStore {
     }
     if (state.billingPings[key]) {
       delete state.billingPings[key];
+      changed = true;
+    }
+    if (state.discountDecisions[key]) {
+      delete state.discountDecisions[key];
       changed = true;
     }
     if (changed) {
@@ -144,8 +156,55 @@ export default class LocalStateStore {
   static clearBillingPing(tableId) {
     const state = LocalStateStore.#read();
     const key = String(tableId);
+    let changed = false;
     if (state.billingPings[key]) {
       delete state.billingPings[key];
+      changed = true;
+    }
+    if (state.discountDecisions[key]) {
+      delete state.discountDecisions[key];
+      changed = true;
+    }
+    if (changed) {
+      LocalStateStore.#write(state);
+    }
+  }
+
+  static setDiscountDecision(tableId, { startTime = null, verified = false, pax = 0, type = null } = {}) {
+    if (!tableId) return;
+    const state = LocalStateStore.#read();
+    if (!state.discountDecisions) state.discountDecisions = {};
+    state.discountDecisions[String(tableId)] = {
+      startTime: startTime ? String(startTime) : null,
+      verified: Boolean(verified),
+      pax: Math.max(0, Number(pax) || 0),
+      type: type ? String(type).trim().toLowerCase() : null,
+      updatedAt: new Date().toISOString(),
+    };
+    LocalStateStore.#write(state);
+  }
+
+  static getDiscountDecision(tableId, startTime = null) {
+    if (!tableId) return null;
+    const state = LocalStateStore.#read();
+    const decision = state.discountDecisions?.[String(tableId)] || null;
+    if (!decision) return null;
+    if (startTime && decision.startTime) {
+      const a = new Date(startTime).getTime();
+      const b = new Date(decision.startTime).getTime();
+      if (Number.isFinite(a) && Number.isFinite(b) && a !== b) {
+        return null;
+      }
+    }
+    return decision;
+  }
+
+  static clearDiscountDecision(tableId) {
+    if (!tableId) return;
+    const state = LocalStateStore.#read();
+    const key = String(tableId);
+    if (state.discountDecisions?.[key]) {
+      delete state.discountDecisions[key];
       LocalStateStore.#write(state);
     }
   }

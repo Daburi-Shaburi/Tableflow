@@ -66,11 +66,20 @@ export default function TablesideOrderView({
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'gcash'
+  const [discountType, setDiscountType] = useState(''); // '' | 'Senior' | 'PWD' | 'Both'
+  const [seniorRequested,
+    setSeniorRequested] =
+    useState(false);
+
+  const [pwdRequested,
+    setPwdRequested] =
+    useState(false);
   const [paymentProof, setPaymentProof] = useState(null);
   const [uploadingProof, setUploadingProof] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // null | 'time-warning' | 'time-up' | 'assist-ask' | 'assist-done' | 'assist-completed' | 'pay-confirm' | 'thanks' | 'gcash-upload'
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [submittingBillOut, setSubmittingBillOut] = useState(false);
   const [assistReason, setAssistReason] = useState(ASSISTANCE_REASONS[0]);
   const [assistCustomReason, setAssistCustomReason] = useState('');
   const [assistError, setAssistError] = useState('');
@@ -401,7 +410,8 @@ export default function TablesideOrderView({
       const ok =
         await onRequestBillOut?.(
           'gcash',
-          proofUrl
+          proofUrl,
+          discountType
         );
 
       if (ok !== false) {
@@ -853,6 +863,109 @@ export default function TablesideOrderView({
                           GCash
                         </button>
                       </div>
+                      <div
+                        style={{
+                          marginTop: '15px',
+                        }}
+                      >
+
+                        <strong>
+                          Discount
+                        </strong>
+
+                        <div
+                          style={{
+                            marginTop: '10px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px',
+                          }}
+                        >
+
+                          <label>
+                            <input
+                              type="radio"
+                              name="discount"
+                              value=""
+                              checked={discountType === ''}
+                              onChange={() =>
+                                setDiscountType('')
+                              }
+                            />
+
+                            {' '}
+                            None
+                          </label>
+
+                          <label>
+                            <input
+                              type="radio"
+                              name="discount"
+                              value="Senior"
+                              checked={discountType === 'Senior'}
+                              onChange={() =>
+                                setDiscountType(
+                                  'Senior'
+                                )
+                              }
+                            />
+
+                            {' '}
+                            Senior Citizen
+                          </label>
+
+                          <label>
+                            <input
+                              type="radio"
+                              name="discount"
+                              value="PWD"
+                              checked={discountType === 'PWD'}
+                              onChange={() =>
+                                setDiscountType(
+                                  'PWD'
+                                )
+                              }
+                            />
+
+                            {' '}
+                            PWD
+                          </label>
+
+                          <label>
+                            <input
+                              type="radio"
+                              name="discount"
+                              value="Both"
+                              checked={discountType === 'Both'}
+                              onChange={() => setDiscountType('Both')}
+                            />
+
+                            {' '}
+                            Both PWD and Senior Citizen
+                          </label>
+
+                        </div>
+
+                        {discountType && (
+
+                          <p
+                            style={{
+                              marginTop: '10px',
+                              color: '#b45309',
+                              fontSize: '0.9rem',
+                            }}
+                          >
+                            Please present your
+                            {' '}
+                            {discountType === 'Both' ? 'PWD and Senior Citizen' : discountType}
+                            {' '}
+                            ID to the cashier
+                            for verification.
+                          </p>
+
+                        )}
+
+                      </div>
                     </div>
 
                     <div className="request-status" id="payment-status">
@@ -870,7 +983,9 @@ export default function TablesideOrderView({
                       </svg>
                       <p id="payment-note-text">
                         {paymentMethod === 'gcash'
-                          ? 'Please have your GCash app ready. Staff will present QR code upon bill-out.'
+                          ? discountType
+                            ? 'After billing out, the cashier will manually verify your discount ID(s) and update your bill. Once updated, the cashier will show the printed GCash QR code and you can upload your GCash invoice screenshot.'
+                            : 'Please have your GCash app ready. The cashier will present the printed QR code upon bill-out so you can pay and upload your GCash invoice screenshot.'
                           : 'Please prepare the exact cash amount if possible. Staff will collect payment at your table.'}
                       </p>
                     </div>
@@ -1256,12 +1371,23 @@ export default function TablesideOrderView({
                 {paymentMethod === 'gcash' ? 'GCash' : 'Cash'}
               </strong>{' '}
               as your payment method for <strong>{formatPeso(billOutGrandTotal)}</strong>?
+              {discountType ? (
+                <>
+                  <br />
+                  <span style={{ display: 'inline-block', marginTop: '8px', color: '#9b3d28', fontWeight: 600 }}>
+                    Discount applied:{' '}
+                    {discountType === 'Both' ? 'PWD & Senior Citizen' : discountType}. Your bill
+                    total will be updated after the cashier verifies your ID(s).
+                  </span>
+                </>
+              ) : null}
             </p>
             <div className="modal-buttons">
               <button
                 type="button"
                 className="button button--outline"
                 id="pay-cancel-button"
+                disabled={submittingBillOut}
                 onClick={() => setActiveModal(null)}
               >
                 Cancel
@@ -1270,38 +1396,29 @@ export default function TablesideOrderView({
                 type="button"
                 className="button button--primary"
                 id="pay-confirm-button"
+                disabled={submittingBillOut}
                 onClick={async () => {
-
-                  if (paymentMethod === 'gcash') {
-
-                    const ok =
-                      await onRequestBillOut?.(
-                        'gcash',
-                        null
-                      );
-
-                    if (ok !== false) {
-
-                      setTimeout(() => {
-                        setActiveModal('gcash-upload');
-                      }, 300);
+                  if (submittingBillOut) return;
+                  setSubmittingBillOut(true);
+                  try {
+                    if (paymentMethod === 'gcash') {
+                      const ok = await onRequestBillOut?.('gcash', null, discountType);
+                      if (ok !== false) {
+                        setActiveModal(null);
+                      }
+                      return;
                     }
 
-                    return;
-                  }
-
-                  const ok =
-                    await onRequestBillOut?.(
-                      'cash'
-                    );
-
-                  if (ok !== false) {
-
-                    setActiveModal('thanks');
+                    const ok = await onRequestBillOut?.('cash', null, discountType);
+                    if (ok !== false) {
+                      setActiveModal('thanks');
+                    }
+                  } finally {
+                    setSubmittingBillOut(false);
                   }
                 }}
               >
-                Confirm
+                {submittingBillOut ? 'Sending…' : 'Confirm'}
               </button>
             </div>
           </div>

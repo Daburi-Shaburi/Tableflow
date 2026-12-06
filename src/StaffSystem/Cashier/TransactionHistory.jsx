@@ -18,6 +18,10 @@ function pickTotal(row) {
   return sub ? Number(row[sub]) || 0 : 0;
 }
 
+function pickDiscount(row) {
+  return Number(row.discount_amount) || 0;
+}
+
 function pickDate(row) {
   const raw =
     row.created_at ?? row.created_on ?? row.transaction_date ?? row.paid_at ?? row.date ?? null;
@@ -94,6 +98,7 @@ export default function TransactionHistory() {
                 <th>Date &amp; time</th>
                 <th>Payment</th>
                 <th>Status</th>
+                <th className="th-num">Discount</th>
                 <th className="th-num">Total</th>
               </tr>
             </thead>
@@ -104,6 +109,9 @@ export default function TransactionHistory() {
                   <td>{pickDate(r)}</td>
                   <td>{r.payment_method || '-'}</td>
                   <td>{r.status || '-'}</td>
+                  <td className="th-num">
+                    {pickDiscount(r) > 0 ? `−${formatPeso(pickDiscount(r))}` : '-'}
+                  </td>
                   <td className="th-num">{formatPeso(pickTotal(r))}</td>
                 </tr>
               ))}

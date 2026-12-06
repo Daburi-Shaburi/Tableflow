@@ -1,10 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../FrontDesk/lib/supabase/client';
-import { parseUtcTimestamp } from '../../../lib/manilaDate';
-import {
-  calculateOvertimePenalty,
-  fetchBillingConfig,
-} from '../../../lib/overtimePenalty';
 
 // "UNLTD 199" = unlimited grill base for PHP 199 per person, plus any paid orders.
 export const PRICE_PER_PAX = 199;
@@ -13,9 +8,25 @@ export const PRICE_PER_PAX = 199;
 export const TRANSACTION_STATUS = 'Paid';
 export const PAYMENT_METHODS = ['Cash', 'GCash'];
 
+// PWD / Senior Citizen discount: 20% off the per-person price, for each eligible person
+export const DISCOUNT_RATE = 0.2;
+export const DISCOUNT_LABELS = {
+  pwd: 'PWD',
+  senior: 'Senior Citizen',
+  both: 'PWD & Senior Citizen',
+};
+
+export function discountPerPerson() {
+  return Math.round(PRICE_PER_PAX * DISCOUNT_RATE * 100) / 100;
+}
+
+export function computeDiscount(eligiblePax) {
+  return Math.round(PRICE_PER_PAX * DISCOUNT_RATE * (Number(eligiblePax) || 0) * 100) / 100;
+}
+
 // false = bill every add-on the customer ordered (even if the waiter has not marked it done yet).
 // true  = bill only add-ons the waiter already marked Completed.
-const BILL_ONLY_COMPLETED_ORDERS = true;
+const BILL_ONLY_COMPLETED_ORDERS = false;
 
 export function formatPeso(amount) {
   return `₱${Number(amount || 0).toLocaleString('en-PH', {
@@ -33,15 +44,12 @@ export function formatDuration(fromMs, toMs) {
 }
 
 async function fetchBillsList() {
-  // 1. Tables that are billing out + billing config
-  const [{ data: tables, error: tErr }, billingConfig] = await Promise.all([
-    supabase
-      .from('tbl_Table')
-      .select('*')
-      .eq('billing_out_ping', true)
-      .order('table_number', { ascending: true }),
-    fetchBillingConfig(supabase),
-  ]);
+  // 1. Tables that are billing out
+  const { data: tables, error: tErr } = await supabase
+    .from('tbl_Table')
+    .select('*')
+    .eq('billing_out_ping', true)
+    .order('table_number', { ascending: true });
 
   if (tErr) {
     throw new Error(tErr.message);
@@ -56,14 +64,9 @@ async function fetchBillsList() {
   if (queueIds.length > 0) {
     const { data: qs, error: qErr } = await supabase
       .from('tbl_queue')
-      .select(`
-        queue_id,
-        queue_number,
-        pax,
-        customer_name,
-        payment_method,
-        payment_proof_url
-      `)
+      .select(
+        'queue_id, queue_number, pax, customer_name, payment_method, discount_requested, discount_type, discount_pax, discount_verified'
+      )
       .in('queue_id', queueIds);
 
     if (qErr) {
@@ -107,20 +110,9 @@ async function fetchBillsList() {
     const q = g.queueId ? queues[g.queueId] : null;
     const pax = q?.pax ?? g.tables.reduce((sum, t) => sum + (t.capacity || 0), 0);
     const starts = g.tables
-      .map((t) => (t.start_time ? parseUtcTimestamp(t.start_time)?.getTime() : null))
+      .map((t) => (t.start_time ? new Date(t.start_time).getTime() : null))
       .filter(Boolean);
     const seatedAt = starts.length ? Math.min(...starts) : null;
-    const billingOutTimes = g.tables
-      .map((t) => (t.billing_out_at ? parseUtcTimestamp(t.billing_out_at)?.getTime() : null))
-      .filter(Boolean);
-    const billedAt = billingOutTimes.length ? Math.min(...billingOutTimes) : Date.now();
-    const limitMinutes = Math.max(
-      ...g.tables.map((t) =>
-        Number(t.dining_time_limit) > 0
-          ? Number(t.dining_time_limit)
-          : billingConfig.dining_limit_minutes
-      )
-    );
 
     let addonsTotal = 0;
     const addonMap = new Map();
@@ -166,37 +158,67 @@ async function fetchBillsList() {
       }
     }
 
-    const basePaxPrice = billingConfig.base_pax_price;
-    const baseTotal = pax * basePaxPrice;
-    const overtime = calculateOvertimePenalty({
-      startTime: seatedAt,
-      endTime: billedAt,
-      limitMinutes,
-      pax,
-      basePenalty: billingConfig.overtime_penalty,
-      intervalPenalty: billingConfig.overtime_interval_penalty,
-      intervalMinutes: billingConfig.overtime_interval_minutes,
-    });
+    const baseTotal = pax * PRICE_PER_PAX;
+    const grossTotal = baseTotal + addonsTotal;
+
+    const discountRequest = (() => {
+      for (const t of g.tables) {
+        if (!t.discount_request || !t.discount_request_start || !t.start_time) continue;
+        const asked = new Date(t.discount_request_start).getTime();
+        const seated = new Date(t.start_time).getTime();
+        if (asked === seated) return t.discount_request;
+      }
+      return null;
+    })();
+
+    const discountVerified = Boolean(discountRequest && q?.discount_verified);
+    const discountPax = discountVerified ? Math.max(0, Number(q?.discount_pax) || 0) : 0;
+    const discountDecision = discountVerified
+      ? discountPax > 0
+        ? { status: 'approved', pax: discountPax }
+        : { status: 'rejected', pax: 0 }
+      : null;
+    const discountAmount =
+      discountDecision?.status === 'approved' ? computeDiscount(discountDecision.pax) : 0;
+    const amountDue = Math.max(0, Math.round((grossTotal - discountAmount) * 100) / 100);
+
     return {
       ...g,
       queueNumber: q?.queue_number ?? null,
       customerName: q?.customer_name ?? null,
-      paymentProofUrl:
-        q?.payment_proof_url ?? null,
+      // GCash receipt the customer uploaded (ignored if it belongs to an older sitting)
+      ...(() => {
+        for (const t of g.tables) {
+          if (!t.payment_proof_start || !t.start_time) continue;
+          const sameSitting =
+            new Date(t.payment_proof_start).getTime() === new Date(t.start_time).getTime();
+          if (sameSitting) {
+            return {
+              paymentProofUrl: t.payment_proof_url || null,
+              paymentProofStatus: t.payment_proof_status || null,
+            };
+          }
+        }
+        return { paymentProofUrl: null, paymentProofStatus: null };
+      })(),
+      // Discount the customer asked for ('pwd' | 'senior' | 'both') & server-verified status
+      discountRequest,
+      discountVerified,
+      discountPax,
+      discountDecision,
+      discountAmount,
       paymentMethod: (() => {
-        const raw = g.tables.map((t) => t.payment_method).find(Boolean);
+        const raw = g.tables.map((t) => t.payment_method).find(Boolean) || q?.payment_method;
         if (!raw) return null;
         return String(raw).toLowerCase() === 'gcash' ? 'GCash' : 'Cash';
       })(),
       pax,
       seatedAt,
-      billedAt,
-      basePaxPrice,
       baseTotal,
       addonsTotal,
       addonItems: [...addonMap.values()],
-      overtime,
-      total: baseTotal + addonsTotal + overtime.totalPenalty,
+      total: grossTotal,
+      amountDue,
     };
   });
 
@@ -248,26 +270,15 @@ export default function useBillRequests() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_Table' }, () => {
         if (!ignore) refresh();
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_queue' }, () => {
+        if (!ignore) refresh();
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_Order' }, () => {
         if (!ignore) refresh();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_OrderItem' }, () => {
         if (!ignore) refresh();
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_BillingConfig' }, () => {
-        if (!ignore) refresh();
-      })
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'tbl_queue',
-        },
-        () => {
-          if (!ignore) refresh();
-        }
-      )
       .subscribe();
 
     const poll = setInterval(() => {
@@ -285,14 +296,22 @@ export default function useBillRequests() {
 
   // Called when the cashier confirms payment: saves the transaction,
   // frees the tables and closes the queue record. Returns the transaction id.
-  async function completeBilling(bill, { paymentMethod = 'Cash', staffId = null } = {}) {
+  // `discount` (optional): { requested, status: 'approved' | 'rejected', pax, amount }
+  async function completeBilling(
+    bill,
+    { paymentMethod = 'Cash', staffId = null, discount = null } = {}
+  ) {
+    const discountAmount = discount?.status === 'approved' ? Number(discount.amount) || 0 : 0;
+    const grossTotal = bill.total;
+    const netTotal = Math.max(0, Math.round((grossTotal - discountAmount) * 100) / 100);
+
     const { data, error: rpcError } = await supabase.rpc('complete_billing', {
       p_queue_id: bill.queueId,
       p_table_ids: bill.tables.map((t) => t.table_id),
       p_staff_id: staffId,
       p_payment_method: paymentMethod,
-      p_subtotal: bill.total,
-      p_total: bill.total,
+      p_subtotal: grossTotal, // before discount
+      p_total: netTotal, // what the customer actually pays
       p_status: TRANSACTION_STATUS,
     });
 
@@ -303,45 +322,28 @@ export default function useBillRequests() {
       return null;
     }
 
-    if (data !== null && data !== undefined) {
-      try {
-        const [assignRes, breakdownRes] = await Promise.all([
-          fetch('/api/cashier/orders/assign-transaction', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              transactionId: data,
-              tables: (bill.tables || []).map((t) => ({
-                table_id: t.table_id,
-                current_session_id: t.current_session_id ?? null,
-                start_time: t.start_time ?? null,
-              })),
-            }),
-          }),
-          fetch('/api/cashier/transactions/breakdown', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              transactionId: data,
-              baseTotal: bill.baseTotal ?? 0,
-              addonsTotal: bill.addonsTotal ?? 0,
-              penaltyTotal: bill.overtime?.totalPenalty ?? 0,
-              sessionStartTime: bill.seatedAt ? new Date(bill.seatedAt).toISOString() : null,
-              sessionEndTime: bill.billedAt ? new Date(bill.billedAt).toISOString() : new Date().toISOString(),
-            }),
-          }),
-        ]);
+    // Keep a record of the discount decision on the transaction (best effort)
+    if (discount && data !== null && data !== undefined) {
+      const { error: discountError } = await supabase.rpc('record_transaction_discount', {
+        p_transaction_id: data,
+        p_requested: discount.requested,
+        p_status: discount.status,
+        p_pax: discount.status === 'approved' ? Number(discount.pax) || 0 : 0,
+        p_amount: discountAmount,
+      });
+      if (discountError) {
+        console.error('Could not record discount on transaction:', discountError.message);
+      }
+    }
 
-        if (!assignRes.ok) {
-          const errBody = await assignRes.json().catch(() => ({}));
-          console.error('Assign transaction_id to orders failed:', errBody.message || assignRes.status);
-        }
-        if (!breakdownRes.ok) {
-          const errBody = await breakdownRes.json().catch(() => ({}));
-          console.error('Save transaction breakdown failed:', errBody.message || breakdownRes.status);
-        }
-      } catch (err) {
-        console.error('Post-billing updates error:', err);
+    // Keep the GCash receipt link on the finished transaction (best effort)
+    if (bill.paymentProofUrl && data !== null && data !== undefined) {
+      const { error: proofError } = await supabase.rpc('record_transaction_proof', {
+        p_transaction_id: data,
+        p_url: bill.paymentProofUrl,
+      });
+      if (proofError) {
+        console.error('Could not record receipt on transaction:', proofError.message);
       }
     }
 
@@ -349,5 +351,58 @@ export default function useBillRequests() {
     return data;
   }
 
-  return { bills, loading, error, now, refresh, completeBilling };
+  // Cashier verifies / rejects the GCash receipt: status = 'verified' | 'rejected' | 'pending'
+  async function reviewPaymentProof(bill, status) {
+    const { error: reviewError } = await supabase.rpc('review_payment_proof', {
+      p_table_ids: bill.tables.map((t) => t.table_id),
+      p_status: status,
+    });
+    if (reviewError) {
+      console.error('Review payment proof failed:', reviewError);
+      alert(`Could not update the receipt: ${reviewError.message}`);
+      return false;
+    }
+    await refresh();
+    return true;
+  }
+
+  // Cashier verifies customer IDs and submits the number of discounted customers.
+  // status: 'approved' | 'rejected' | 'pending' (undo)
+  async function saveDiscountDecision(bill, { status, pax = 0 }) {
+    try {
+      const res = await fetch('/api/cashier/bills/discount', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          queueId: bill.queueId,
+          tableIds: bill.tables.map((t) => t.table_id),
+          status,
+          discountPax: pax,
+          discountType: bill.discountRequest || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        alert(data.message || 'Could not save discount verification.');
+        return null;
+      }
+      await refresh();
+      return data;
+    } catch (err) {
+      console.error('Save discount decision failed:', err);
+      alert('Network error while saving discount verification.');
+      return null;
+    }
+  }
+
+  return {
+    bills,
+    loading,
+    error,
+    now,
+    refresh,
+    completeBilling,
+    reviewPaymentProof,
+    saveDiscountDecision,
+  };
 }

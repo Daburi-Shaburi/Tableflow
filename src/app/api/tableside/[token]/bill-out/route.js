@@ -12,7 +12,8 @@ export async function POST(request, { params }) {
     const {
       sessionId,
       paymentMethod,
-      proofUrl
+      proofUrl,
+      discountRequested,
     } = body;
     const service = createTablesideOrderService();
     const result = await service.requestBillOut(
@@ -20,7 +21,8 @@ export async function POST(request, { params }) {
       {
         sessionId,
         paymentMethod,
-        proofUrl
+        proofUrl,
+        discountRequested,
       }
     );
     if (!result.success) {
