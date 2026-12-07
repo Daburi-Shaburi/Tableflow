@@ -30,7 +30,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
 
   if (path === '/display') {
-    return <QueueViewStep nowServing="A-001" nextNumber="A-002" />;
+    return <QueueViewStep />;
   }
 
   // Matches /table1, /table2, /table3, etc.

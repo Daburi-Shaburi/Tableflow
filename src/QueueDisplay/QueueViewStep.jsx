@@ -1,11 +1,62 @@
-// src/Queuing/QueueViewStep.jsx
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { supabase } from '../lib/supabase/client';
 import './style.css';
 import './responsive.css';
 
 export default function QueueViewStep({
-  nowServing = 'A-001',
-  nextNumber = '---',
-}) {
+  nowServing: propNowServing,
+  nextNumber: propNextNumber,
+} = {}) {
+  const [liveState, setLiveState] = useState({
+    nowServing: '---',
+    nextNumber: '---',
+  });
+
+  const loadDisplay = useCallback(async () => {
+    try {
+      const res = await fetch('/api/queue/display', { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return;
+
+      setLiveState({
+        nowServing: data.nowCalling?.queue_number || '---',
+        nextNumber: data.upNext?.queue_number || '---',
+      });
+    } catch (err) {
+      console.error('QueueViewStep fetch error:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (propNowServing !== undefined && propNextNumber !== undefined) return;
+
+    let ignore = false;
+    const safeLoad = () => {
+      if (!ignore) loadDisplay();
+    };
+
+    safeLoad();
+
+    const channel = supabase
+      .channel('queue-view-step-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_queue' }, safeLoad)
+      .on('broadcast', { event: 'queue-ping' }, safeLoad)
+      .subscribe();
+
+    const poll = setInterval(safeLoad, 2500);
+
+    return () => {
+      ignore = true;
+      supabase.removeChannel(channel);
+      clearInterval(poll);
+    };
+  }, [loadDisplay, propNowServing, propNextNumber]);
+
+  const nowServing = propNowServing ?? liveState.nowServing;
+  const nextNumber = propNextNumber ?? liveState.nextNumber;
+
   return (
     <main className="kiosk-screen">
       <div className="logo-area">

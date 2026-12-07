@@ -114,17 +114,13 @@ export async function GET(request) {
         value: sums[idx],
       }));
     } else {
-      // hourly
+      // hourly: 12 PM (12) through 12 AM (0)
       const sums = Array(24).fill(0);
-      let minHr = 10;
-      let maxHr = 22;
       for (const item of validTxs) {
-        const hr = item.parts.hour;
-        sums[hr] += item.value;
-        if (hr < minHr) minHr = hr;
-        if (hr > maxHr) maxHr = hr;
+        sums[item.parts.hour] += item.value;
       }
-      for (let h = minHr; h <= maxHr; h++) {
+      const hours = [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0];
+      for (const h of hours) {
         buckets.push({
           label: formatHourShort(h),
           fullLabel: formatHourFull(h),
