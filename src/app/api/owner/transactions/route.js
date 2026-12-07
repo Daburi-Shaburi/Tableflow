@@ -20,6 +20,7 @@ export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
     const todayStr = getManilaTodayStr();
+    const isAllTime = String(searchParams.get('range') || '').trim().toLowerCase() === 'all';
     const from = String(searchParams.get('from') || shiftManilaDate(todayStr, -6));
     const to = String(searchParams.get('to') || todayStr);
     const sortBy = String(searchParams.get('sortBy') || searchParams.get('status') || 'all')
@@ -29,14 +30,14 @@ export async function GET(request) {
     const page = Math.max(1, Number(searchParams.get('page')) || 1);
     const limit = Math.min(100, Math.max(1, Number(searchParams.get('limit')) || DEFAULT_PAGE_SIZE));
 
-    if (!ISO_DATE_RE.test(from) || !ISO_DATE_RE.test(to)) {
+    if (!isAllTime && (!ISO_DATE_RE.test(from) || !ISO_DATE_RE.test(to))) {
       return NextResponse.json(
         { message: 'Please provide valid From and To dates.' },
         { status: 400 }
       );
     }
 
-    if (from > to) {
+    if (!isAllTime && from > to) {
       return NextResponse.json(
         { message: 'From date cannot be later than To date.' },
         { status: 400 }
@@ -102,7 +103,7 @@ export async function GET(request) {
       const dt = pickTxDate(tx);
       if (!dt) continue;
       const { dateStr } = getManilaParts(dt);
-      if (dateStr < from || dateStr > to) continue;
+      if (!isAllTime && (dateStr < from || dateStr > to)) continue;
 
       const txId = Number(tx.transaction_id);
       const q = tx.queue_id ? queueById.get(Number(tx.queue_id)) : null;

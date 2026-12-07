@@ -123,6 +123,7 @@ export default function MostOrderedItemsView({ isVisible }) {
                 <option value="month">This Month</option>
                 <option value="90">Last 90 Days</option>
                 <option value="year">Last 12 Months</option>
+                <option value="all">All Time</option>
               </select>
             </div>
           </div>

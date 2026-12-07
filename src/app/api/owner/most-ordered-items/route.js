@@ -10,6 +10,8 @@ import {
 
 function getPeriodStartDate(period, todayStr) {
   switch (period) {
+    case 'all':
+      return null;
     case 'today':
       return todayStr;
     case 'week':
@@ -144,7 +146,7 @@ export async function GET(request) {
       const dt = pickTxDate(tx);
       if (!dt) continue;
       const { dateStr } = getManilaParts(dt);
-      if (dateStr < startDateStr || dateStr > todayStr) continue;
+      if ((startDateStr && dateStr < startDateStr) || dateStr > todayStr) continue;
 
       const linkedOrders = ordersByTxId.get(Number(tx.transaction_id)) || [];
       for (const ord of linkedOrders) {

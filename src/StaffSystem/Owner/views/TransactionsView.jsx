@@ -30,6 +30,9 @@ function getPresetRange(preset) {
   if (preset === 'month') {
     return { from: `${todayStr.slice(0, 7)}-01`, to: todayStr };
   }
+  if (preset === 'all') {
+    return { from: '2020-01-01', to: todayStr };
+  }
   return { from: shiftManilaDate(todayStr, -6), to: todayStr };
 }
 
@@ -75,6 +78,9 @@ export default function TransactionsView({ isVisible }) {
           page: String(page),
           limit: String(PAGE_SIZE),
         });
+        if (quickRange === 'all') {
+          params.set('range', 'all');
+        }
         const res = await fetch(`/api/owner/transactions?${params.toString()}`, {
           cache: 'no-store',
         });
@@ -101,7 +107,7 @@ export default function TransactionsView({ isVisible }) {
     return () => {
       ignore = true;
     };
-  }, [isVisible, fromDate, toDate, sortBy, searchQuery, page]);
+  }, [isVisible, quickRange, fromDate, toDate, sortBy, searchQuery, page]);
 
   const handleQuickChange = (nextPreset) => {
     setQuickRange(nextPreset);
@@ -134,6 +140,7 @@ export default function TransactionsView({ isVisible }) {
               <option value="7">Last 7 Days</option>
               <option value="30">Last 30 Days</option>
               <option value="month">This Month</option>
+              <option value="all">All Time</option>
               <option value="custom">Custom</option>
             </select>
           </div>
