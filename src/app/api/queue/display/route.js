@@ -17,12 +17,28 @@ export async function GET() {
     const supabase = createServerSupabase();
     const startOfDayIso = getManilaStartOfDayIso();
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('tbl_queue')
-      .select('queue_id, queue_number, customer_name, pax, status, created_at')
+      .select('queue_id, queue_number, customer_name, pax, status, created_at, called_at, ping_count')
       .eq('status', 'waiting')
       .gte('created_at', startOfDayIso)
       .order('created_at', { ascending: true });
+
+    let hasDbCallColumns = true;
+    if (
+      error &&
+      (error.code === '42703' ||
+        String(error.message || '').includes('called_at') ||
+        String(error.message || '').includes('ping_count'))
+    ) {
+      hasDbCallColumns = false;
+      ({ data, error } = await supabase
+        .from('tbl_queue')
+        .select('queue_id, queue_number, customer_name, pax, status, created_at')
+        .eq('status', 'waiting')
+        .gte('created_at', startOfDayIso)
+        .order('created_at', { ascending: true }));
+    }
 
     if (error) {
       return NextResponse.json(
@@ -32,24 +48,43 @@ export async function GET() {
     }
 
     const waiting = data || [];
-    const storedCall = LocalStateStore.getCalledQueue();
-
     let nowCalling = null;
-    if (storedCall?.queue_id) {
-      const match = waiting.find((q) => Number(q.queue_id) === Number(storedCall.queue_id));
-      if (match) {
+
+    if (hasDbCallColumns) {
+      const calledRows = waiting
+        .filter((q) => Boolean(q.called_at))
+        .sort((a, b) => new Date(b.called_at).getTime() - new Date(a.called_at).getTime());
+
+      if (calledRows.length > 0) {
+        const match = calledRows[0];
         nowCalling = {
           queue_id: match.queue_id,
           queue_number: match.queue_number,
           customer_name: match.customer_name || null,
           pax: match.pax,
           created_at: match.created_at,
-          called_at: storedCall.called_at,
-          ping_count: storedCall.ping_count || 1,
+          called_at: match.called_at,
+          ping_count: Number(match.ping_count) || 1,
         };
-      } else {
-        // Auto-clear stale call once the party has been seated or cancelled
-        LocalStateStore.clearCalledQueue(storedCall.queue_id);
+      }
+    } else {
+      const storedCall = LocalStateStore.getCalledQueue();
+      if (storedCall?.queue_id) {
+        const match = waiting.find((q) => Number(q.queue_id) === Number(storedCall.queue_id));
+        if (match) {
+          nowCalling = {
+            queue_id: match.queue_id,
+            queue_number: match.queue_number,
+            customer_name: match.customer_name || null,
+            pax: match.pax,
+            created_at: match.created_at,
+            called_at: storedCall.called_at,
+            ping_count: storedCall.ping_count || 1,
+          };
+        } else {
+          // Auto-clear stale call once the party has been seated or cancelled
+          LocalStateStore.clearCalledQueue(storedCall.queue_id);
+        }
       }
     }
 

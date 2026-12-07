@@ -42,7 +42,14 @@ export default function QueueViewStep({
     const channel = supabase
       .channel('queue-view-step-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tbl_queue' }, safeLoad)
-      .on('broadcast', { event: 'queue-ping' }, safeLoad)
+      .on('broadcast', { event: 'queue-ping' }, (msg) => {
+        if (ignore) return;
+        const incoming = msg?.payload?.called;
+        if (incoming?.queue_number) {
+          setLiveState((prev) => ({ ...prev, nowServing: incoming.queue_number }));
+        }
+        safeLoad();
+      })
       .subscribe();
 
     const poll = setInterval(safeLoad, 2500);

@@ -45,12 +45,49 @@ export async function POST(request, { params }) {
       );
     }
 
+    const nowIso = new Date().toISOString();
+    let nextPingCount = 1;
+
+    // Try persisting call state in Supabase (shared across all devices)
+    const { data: existingCallData, error: existingCallErr } = await supabase
+      .from('tbl_queue')
+      .select('called_at, ping_count')
+      .eq('queue_id', queueId)
+      .maybeSingle();
+
+    const hasDbCallColumns =
+      !existingCallErr ||
+      (existingCallErr.code !== '42703' &&
+        !String(existingCallErr.message || '').includes('called_at') &&
+        !String(existingCallErr.message || '').includes('ping_count'));
+
+    if (hasDbCallColumns && !existingCallErr) {
+      nextPingCount = existingCallData?.called_at
+        ? (Number(existingCallData.ping_count) || 1) + 1
+        : 1;
+
+      await supabase
+        .from('tbl_queue')
+        .update({ called_at: null })
+        .eq('status', 'waiting')
+        .neq('queue_id', queueId);
+
+      await supabase
+        .from('tbl_queue')
+        .update({ called_at: nowIso, ping_count: nextPingCount })
+        .eq('queue_id', queueId);
+    }
+
     const called = LocalStateStore.setCalledQueue({
       queue_id: queueRow.queue_id,
       queue_number: queueRow.queue_number,
       customer_name: queueRow.customer_name,
       pax: queueRow.pax,
     });
+    if (hasDbCallColumns && !existingCallErr) {
+      called.called_at = nowIso;
+      called.ping_count = nextPingCount;
+    }
 
     return NextResponse.json({
       success: true,
@@ -84,6 +121,14 @@ export async function DELETE(request, { params }) {
     const { roleGuard } = createTableManagementContext();
     const actor = await roleGuard.authenticateRequest(request);
     roleGuard.assertCanChangeTableStatus(actor);
+
+    const supabase = createServerSupabase();
+    if (!Number.isNaN(queueId)) {
+      await supabase
+        .from('tbl_queue')
+        .update({ called_at: null, ping_count: 0 })
+        .eq('queue_id', queueId);
+    }
 
     LocalStateStore.clearCalledQueue(Number.isNaN(queueId) ? null : queueId);
     return NextResponse.json({ success: true, message: 'Queue call cleared.' });

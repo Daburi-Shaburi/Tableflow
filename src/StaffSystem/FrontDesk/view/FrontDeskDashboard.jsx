@@ -106,7 +106,11 @@ export default function FrontDeskDashboard({ user, onLogout }) {
               ch.send({
                 type: 'broadcast',
                 event: 'queue-ping',
-                payload: { queue_id: q.queue_id, called_at: data.called?.called_at },
+                payload: {
+                  queue_id: q.queue_id,
+                  called_at: data.called?.called_at,
+                  called: data.called || null,
+                },
               }).finally(() => {
                 setTimeout(() => supabase.removeChannel(ch), 300);
               });

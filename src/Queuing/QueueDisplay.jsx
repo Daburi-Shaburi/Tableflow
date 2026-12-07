@@ -130,7 +130,26 @@ export default function QueueDisplay() {
         { event: '*', schema: 'public', table: 'tbl_queue' },
         safeLoad
       )
-      .on('broadcast', { event: 'queue-ping' }, safeLoad)
+      .on('broadcast', { event: 'queue-ping' }, (msg) => {
+        if (ignore) return;
+        const incoming = msg?.payload?.called;
+        if (incoming?.queue_id) {
+          const pingSig = `${incoming.queue_id}:${incoming.ping_count || 1}:${incoming.called_at || ''}`;
+          if (pingSig !== lastPingSigRef.current) {
+            lastPingSigRef.current = pingSig;
+            setIsFlashing(true);
+            setTimeout(() => setIsFlashing(false), 3200);
+            if (soundEnabledRef.current) {
+              playCallChime();
+            }
+          }
+          setDisplayData((prev) => ({
+            ...prev,
+            nowCalling: incoming,
+          }));
+        }
+        safeLoad();
+      })
       .subscribe();
 
     const poll = setInterval(safeLoad, 2500);
