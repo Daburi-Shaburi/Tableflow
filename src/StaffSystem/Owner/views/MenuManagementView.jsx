@@ -1,13 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { buildStaffAuthHeaders } from '../../../lib/staffAuthHeaders';
 
 const FORM_CATEGORIES = ['Sides', 'Drinks', 'Dessert'];
+const UNIT_OPTIONS = ['Serving', 'bottle', 'pcs', 'g', 'L'];
 const INITIAL_FORM = {
   name: '',
-  description: '',
   price: '',
   category: '',
+  unit: '',
 };
 
 function formatPeso(amount) {
@@ -25,10 +27,15 @@ function toFormCategory(categoryName) {
   return '';
 }
 
+function toFormUnit(unitName) {
+  const normalized = String(unitName || '').trim().toLowerCase();
+  if (normalized === 'liter') return 'L';
+  return UNIT_OPTIONS.find((opt) => opt.toLowerCase() === normalized) || '';
+}
+
 function validateMenuForm(form) {
   const errors = {};
   const name = String(form.name || '').trim();
-  const description = String(form.description || '').trim();
   const priceStr = String(form.price || '').trim();
   const priceNum = Number(priceStr);
 
@@ -36,12 +43,6 @@ function validateMenuForm(form) {
     errors.name = 'Item name is required.';
   } else if (name.length > 100) {
     errors.name = 'Item name must be 100 characters or fewer.';
-  }
-
-  if (!description) {
-    errors.description = 'Description is required.';
-  } else if (description.length > 300) {
-    errors.description = 'Description must be 300 characters or fewer.';
   }
 
   if (!priceStr) {
@@ -52,6 +53,10 @@ function validateMenuForm(form) {
 
   if (!FORM_CATEGORIES.includes(form.category)) {
     errors.category = 'Please select a category (Sides, Drinks, or Dessert).';
+  }
+
+  if (!toFormUnit(form.unit)) {
+    errors.unit = 'Please select a unit of measurement.';
   }
 
   return errors;
@@ -113,7 +118,6 @@ async function compressMenuImage(file) {
 }
 
 export default function MenuManagementView({ user, isVisible }) {
-  const [menuTab, setMenuTab] = useState('menu'); // 'menu' | 'ing'
   const [menuItems, setMenuItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loadingMenu, setLoadingMenu] = useState(true);
@@ -143,14 +147,7 @@ export default function MenuManagementView({ user, isVisible }) {
   // Toast feedback
   const [toast, setToast] = useState(null);
 
-  const authToken = user?.authToken;
-  const staffHeaders = useMemo(() => {
-    const headers = {};
-    if (authToken) {
-      headers['Authorization'] = `Bearer ${authToken}`;
-    }
-    return headers;
-  }, [authToken]);
+  const staffHeaders = useMemo(() => buildStaffAuthHeaders(user), [user]);
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ id: Date.now(), message, type });
@@ -238,9 +235,7 @@ export default function MenuManagementView({ user, isVisible }) {
     const q = searchQuery.trim().toLowerCase();
     return menuItems.filter((item) => {
       const matchesQuery =
-        !q ||
-        String(item.item_name || '').toLowerCase().includes(q) ||
-        String(item.description || '').toLowerCase().includes(q);
+        !q || String(item.item_name || '').toLowerCase().includes(q);
 
       const matchesCategory =
         categoryFilter === 'all' ||
@@ -269,9 +264,9 @@ export default function MenuManagementView({ user, isVisible }) {
     setEditingItem(item);
     setForm({
       name: item.item_name || '',
-      description: item.description || '',
       price: item.price !== undefined && item.price !== null ? String(item.price) : '',
       category: toFormCategory(item.category_name),
+      unit: toFormUnit(item.unit),
     });
     setImageFile(null);
     setImagePreview(item.image || '');
@@ -366,13 +361,14 @@ export default function MenuManagementView({ user, isVisible }) {
       if (imageFile) {
         const formData = new FormData();
         formData.append('name', form.name.trim());
-        formData.append('description', form.description.trim());
         formData.append('price', String(Number(form.price)));
         formData.append('category', form.category);
+        formData.append('unit', form.unit);
         formData.append('image', imageFile);
         fetchOptions = {
           method,
           headers: staffHeaders,
+          credentials: 'include',
           body: formData,
         };
       } else {
@@ -382,11 +378,12 @@ export default function MenuManagementView({ user, isVisible }) {
             'Content-Type': 'application/json',
             ...staffHeaders,
           },
+          credentials: 'include',
           body: JSON.stringify({
             name: form.name.trim(),
-            description: form.description.trim(),
             price: Number(form.price),
             category: form.category,
+            unit: form.unit,
           }),
         };
       }
@@ -434,6 +431,7 @@ export default function MenuManagementView({ user, isVisible }) {
       const res = await fetch(`/api/menu/${itemToDelete.menu_item_id}`, {
         method: 'DELETE',
         headers: staffHeaders,
+        credentials: 'include',
       });
 
       const data = await res.json().catch(() => ({}));
@@ -467,31 +465,15 @@ export default function MenuManagementView({ user, isVisible }) {
             type="button"
             className="button button--primary"
             id="menu-add-btn"
-            hidden={menuTab !== 'menu'}
             onClick={openAddModal}
           >
             <svg className="icon"><use href="#icon-plus" /></svg>
             Add Menu Item
           </button>
-          <button type="button" className="button button--primary" id="ing-add-btn" hidden={menuTab !== 'ing'}>
-            <svg className="icon"><use href="#icon-plus" /></svg>
-            Add New Ingredient
-          </button>
         </div>
       </div>
 
-      <div className="segmented segmented--2 segmented--tabs" id="menu-tabs" role="group" aria-label="Menu management sections">
-        <button type="button" className={`segmented-btn ${menuTab === 'menu' ? 'is-active' : ''}`} onClick={() => setMenuTab('menu')}>
-          <svg className="icon"><use href="#icon-utensils" /></svg>
-          Menu Items
-        </button>
-        <button type="button" className={`segmented-btn ${menuTab === 'ing' ? 'is-active' : ''}`} onClick={() => setMenuTab('ing')}>
-          <svg className="icon"><use href="#icon-layers" /></svg>
-          Ingredients
-        </button>
-      </div>
-
-      <div id="menu-pane" hidden={menuTab !== 'menu'}>
+      <div id="menu-pane">
         <div className="summary-strip">
           <div className="summary-item">
             <span className="stat-icon"><svg className="icon"><use href="#icon-utensils" /></svg></span>
@@ -593,9 +575,6 @@ export default function MenuManagementView({ user, isVisible }) {
                     <tr key={item.menu_item_id}>
                       <td data-label="Item Name">
                         <span className="cell-name">{item.item_name}</span>
-                        {item.description && (
-                          <span className="cell-time">{item.description}</span>
-                        )}
                       </td>
                       <td data-label="Category">{item.category_name}</td>
                       <td data-label="Unit">{item.unit || '—'}</td>
@@ -642,53 +621,6 @@ export default function MenuManagementView({ user, isVisible }) {
             <span className="table-note">
               <svg className="icon"><use href="#icon-info" /></svg>
               Changes apply to the menu only. Past transactions are not changed.
-            </span>
-          </div>
-        </section>
-      </div>
-
-      <div id="ing-pane" hidden={menuTab !== 'ing'}>
-        <div className="summary-strip">
-          <div className="summary-item">
-            <span className="stat-icon"><svg className="icon"><use href="#icon-layers" /></svg></span>
-            <div><p className="stat-label">Total Ingredients</p><p className="stat-number" id="ing-total">0</p></div>
-          </div>
-        </div>
-        <section className="panel panel--flush">
-          <div className="toolbar toolbar--ing">
-            <div className="field field--search">
-              <label htmlFor="ing-search">Search</label>
-              <div className="input-wrap">
-                <svg className="icon input-icon"><use href="#icon-search" /></svg>
-                <input className="input has-icon" type="search" id="ing-search" placeholder="Search ingredient" autoComplete="off" />
-              </div>
-            </div>
-            <div className="field">
-              <label htmlFor="ing-category">Category</label>
-              <select className="select" id="ing-category" defaultValue="all">
-                <option value="all">All Categories</option>
-                <option>Meat</option>
-                <option>Seafood</option>
-                <option>Vegetables</option>
-                <option>Side Dishes</option>
-                <option>Sauces &amp; Condiments</option>
-                <option>Rice &amp; Noodles</option>
-                <option>Beverages</option>
-                <option>Supplies</option>
-              </select>
-            </div>
-          </div>
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead><tr><th>Ingredient Name</th><th>Category</th><th>Unit of Measurement</th><th className="col-actions">Actions</th></tr></thead>
-              <tbody id="ing-body" />
-            </table>
-          </div>
-          <div className="table-foot">
-            <span className="pill" id="ing-pill">0 ingredients</span>
-            <span className="table-note">
-              <svg className="icon"><use href="#icon-info" /></svg>
-              The Inventory Staff can only add items that are on the menu or in this ingredient list.
             </span>
           </div>
         </section>
@@ -744,23 +676,7 @@ export default function MenuManagementView({ user, isVisible }) {
                 <p className="field-error">{formErrors.name}</p>
               </div>
 
-              <div className={`field field--left ${formErrors.description ? 'field--invalid' : ''}`}>
-                <label htmlFor="menu-item-description">Description</label>
-                <textarea
-                  id="menu-item-description"
-                  className="input"
-                  rows={3}
-                  style={{ minHeight: '88px', resize: 'vertical' }}
-                  placeholder="Enter item description"
-                  value={form.description}
-                  onChange={(e) => updateField('description', e.target.value)}
-                  disabled={submitting}
-                  required
-                />
-                <p className="field-error">{formErrors.description}</p>
-              </div>
-
-              <div className="filter-grid">
+              <div className="filter-grid filter-grid--3">
                 <div className={`field field--left ${formErrors.price ? 'field--invalid' : ''}`}>
                   <label htmlFor="menu-item-price">Price (PHP)</label>
                   <div className="input-wrap">
@@ -799,6 +715,27 @@ export default function MenuManagementView({ user, isVisible }) {
                     </select>
                   </div>
                   <p className="field-error">{formErrors.category}</p>
+                </div>
+
+                <div className={`field field--left ${formErrors.unit ? 'field--invalid' : ''}`}>
+                  <label htmlFor="menu-item-unit">Unit</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon"><use href="#icon-layers" /></svg>
+                    <select
+                      id="menu-item-unit"
+                      className="select has-icon"
+                      value={form.unit}
+                      onChange={(e) => updateField('unit', e.target.value)}
+                      disabled={submitting}
+                      required
+                    >
+                      <option value="">Select unit</option>
+                      {UNIT_OPTIONS.map((u) => (
+                        <option key={u} value={u}>{u}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <p className="field-error">{formErrors.unit}</p>
                 </div>
               </div>
 

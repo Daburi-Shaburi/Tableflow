@@ -60,7 +60,7 @@ export default function TablesideOrderView({
   onPlaceOrder,
   onRequestBillOut,
   onRequestAssistance = null,
-  onRefreshData: _onRefreshData = null,
+  onRefreshData = null,
 }) {
   const [activeNav, setActiveNav] = useState('menu'); // 'menu' | 'orders' | 'bill'
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -84,6 +84,16 @@ export default function TablesideOrderView({
   const [assistCustomReason, setAssistCustomReason] = useState('');
   const [assistError, setAssistError] = useState('');
   const [submittingAssist, setSubmittingAssist] = useState(false);
+  const [acknowledgedCancelledIds, setAcknowledgedCancelledIds] = useState(() => {
+    if (typeof window === 'undefined' || !table?.table_id) return [];
+    const key = `tableflow_seen_cancelled_${table.table_id}_${table?.current_session_id || 'default'}`;
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+      return Array.isArray(parsed) ? parsed.map(Number) : [];
+    } catch {
+      return [];
+    }
+  });
   const pendingAssistanceIdsRef = useRef(new Set());
   const shownWarningRef = useRef(false);
   const shownOvertimeRef = useRef(false);
@@ -119,8 +129,7 @@ export default function TablesideOrderView({
         String(item.category_name || '').toLowerCase() === selectedCategory.toLowerCase();
       const matchQuery =
         !searchQuery ||
-        String(item.item_name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-        String(item.description || '').toLowerCase().includes(searchQuery.toLowerCase());
+        String(item.item_name || '').toLowerCase().includes(searchQuery.toLowerCase());
       return matchCat && matchQuery;
     });
   }, [activeMenu, selectedCategory, searchQuery]);
@@ -166,10 +175,12 @@ export default function TablesideOrderView({
   }, [cart]);
 
   const ordersTotal = useMemo(() => {
-    return submittedItems.reduce(
-      (sum, item) => sum + (Number(item.price_at_order || item.price) || 0) * (Number(item.quantity) || 1),
-      0
-    );
+    return submittedItems
+      .filter((item) => String(item.order_status || '').trim().toLowerCase() !== 'cancelled')
+      .reduce(
+        (sum, item) => sum + (Number(item.price_at_order || item.price) || 0) * (Number(item.quantity) || 1),
+        0
+      );
   }, [submittedItems]);
 
   const activeBillingConfig = billingConfig || DEFAULT_BILLING_CONFIG;
@@ -368,6 +379,84 @@ export default function TablesideOrderView({
       clearInterval(poll);
     };
   }, [tableId, isClosed]);
+
+  // Listen for order status updates (e.g. Waiter cancelling an out-of-stock order/item)
+  useEffect(() => {
+    if (!tableId) return;
+    const channel = supabase
+      .channel(`tableside-orders-${tableId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'tbl_Order',
+          filter: `table_id=eq.${tableId}`,
+        },
+        () => {
+          if (onRefreshData) onRefreshData();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [tableId, onRefreshData]);
+
+  // Derive unacknowledged cancelled orders so the popup shows automatically without extra effect state
+  const cancelledNotice = useMemo(() => {
+    if (!tableId || !Array.isArray(orders) || orders.length === 0) return null;
+
+    const storageKey = `tableflow_seen_cancelled_${tableId}_${table?.current_session_id || 'default'}`;
+    let storedIds = [];
+    if (typeof window !== 'undefined') {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(storageKey) || '[]');
+        if (Array.isArray(parsed)) storedIds = parsed.map(Number);
+      } catch {
+        storedIds = [];
+      }
+    }
+    const seenSet = new Set([...storedIds, ...acknowledgedCancelledIds]);
+
+    const unacknowledged = orders.filter(
+      (o) =>
+        String(o.status || '').trim().toLowerCase() === 'cancelled' &&
+        !seenSet.has(Number(o.order_id))
+    );
+    if (unacknowledged.length === 0) return null;
+
+    const itemNames = [];
+    const orderIds = [];
+    for (const ord of unacknowledged) {
+      orderIds.push(Number(ord.order_id));
+      for (const it of ord.items || []) {
+        const name = String(it.name || it.item_name || '').trim();
+        if (name && !itemNames.includes(name)) {
+          itemNames.push(name);
+        }
+      }
+    }
+
+    return {
+      orderIds,
+      itemsText: itemNames.length > 0 ? itemNames.join(', ') : 'your items',
+    };
+  }, [orders, tableId, table?.current_session_id, acknowledgedCancelledIds]);
+
+  const acknowledgeCancelledOrder = () => {
+    if (cancelledNotice?.orderIds?.length && tableId) {
+      const storageKey = `tableflow_seen_cancelled_${tableId}_${table?.current_session_id || 'default'}`;
+      const merged = Array.from(new Set([...acknowledgedCancelledIds, ...cancelledNotice.orderIds]));
+      setAcknowledgedCancelledIds(merged);
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(merged));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  };
   async function uploadPaymentProof() {
 
     if (!paymentProof) return null;
@@ -1117,7 +1206,7 @@ export default function TablesideOrderView({
       )}
 
       {/* POP-UPS */}
-      <div className="modal-overlay" id="modal-overlay" hidden={!activeModal}>
+      <div className="modal-overlay" id="modal-overlay" hidden={!activeModal && !cancelledNotice}>
         {/* TIME WARNING MODAL */}
         <section
           className="modal"
@@ -1190,6 +1279,39 @@ export default function TablesideOrderView({
                 }}
               >
                 Bill Out
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* ORDER CANCELLED MODAL */}
+        <section
+          className="modal"
+          id="modal-order-cancelled"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="order-cancelled-title"
+          hidden={!cancelledNotice || Boolean(activeModal)}
+        >
+          <div className="modal-bar" />
+          <div className="modal-body modal-body--center">
+            <svg className="icon icon--huge icon--alert icon--alert-over">
+              <use href="#icon-clock" />
+            </svg>
+            <h2 className="modal-title" id="order-cancelled-title">
+              Order Cancelled
+            </h2>
+            <p className="modal-text">
+              Your order for <strong>{cancelledNotice?.itemsText || 'your items'}</strong> has been cancelled. Item has ran out of stock. Sorry for the inconvenience and thank you for understanding
+            </p>
+            <div className="modal-buttons">
+              <button
+                type="button"
+                className="button button--primary"
+                id="order-cancelled-ok-button"
+                onClick={acknowledgeCancelledOrder}
+              >
+                OK
               </button>
             </div>
           </div>

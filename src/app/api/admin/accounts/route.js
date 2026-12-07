@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { createServerSupabase } from '../../../../lib/supabase/server';
 import { createTableManagementContext, TableAccessError } from '../../../../lib/tableside';
+import {
+  normalizePhMobile,
+  sendSupabasePhoneOtp,
+  toE164PhMobile,
+} from '../../../../lib/staffVerification';
 
 const CREATABLE_ROLES = ['Front Desk', 'Waiter', 'Cashier', 'Inventory Staff'];
 
@@ -45,11 +50,12 @@ export async function GET(request) {
       .filter((id) => id !== undefined && id !== null);
 
     let statusByUserId = new Map();
+    let verificationByUserId = new Map();
 
     if (userIds.length > 0) {
       const { data: creds, error: credError } = await supabase
         .from('tbl_UserCredentials')
-        .select('user_id, is_active')
+        .select('user_id, is_active, verification_status')
         .in('user_id', userIds);
 
       if (credError) {
@@ -57,6 +63,9 @@ export async function GET(request) {
       } else if (Array.isArray(creds)) {
         statusByUserId = new Map(
           creds.map((c) => [String(c.user_id), Boolean(c.is_active)])
+        );
+        verificationByUserId = new Map(
+          creds.map((c) => [String(c.user_id), c.verification_status || 'Unverified'])
         );
       }
     }
@@ -66,6 +75,9 @@ export async function GET(request) {
       is_active: statusByUserId.has(String(acc.user_id))
         ? statusByUserId.get(String(acc.user_id))
         : true,
+      verification_status: verificationByUserId.has(String(acc.user_id))
+        ? verificationByUserId.get(String(acc.user_id))
+        : 'Unverified',
     }));
 
     return NextResponse.json({ accounts: enriched });
@@ -106,12 +118,20 @@ export async function POST(request) {
     const username = String(body.username || '').trim();
     const password = String(body.password || '');
 
-    if (!firstName || !lastName || !birthday || !role || !username || !password) {
+    if (!firstName || !lastName || !birthday || !mobile || !role || !username || !password) {
       return NextResponse.json(
         {
           message:
-            'First Name, Last Name, Birthday, Role, Username, and Password are required.',
+            'First Name, Last Name, Birthday, Mobile Number, Role, Username, and Password are required.',
         },
+        { status: 400 }
+      );
+    }
+
+    const normalizedMobile = normalizePhMobile(mobile);
+    if (!normalizedMobile) {
+      return NextResponse.json(
+        { message: 'Please enter a valid Philippine mobile number (e.g., 09171234567).' },
         { status: 400 }
       );
     }
@@ -182,6 +202,7 @@ export async function POST(request) {
         username,
         password_hash: passwordHash,
         is_active: true,
+        verification_status: 'Unverified',
       })
       .select('user_id')
       .single();
@@ -206,7 +227,7 @@ export async function POST(request) {
     if (birthday) profilePayload.birthday = birthday;
     if (address) profilePayload.address = address;
     if (email) profilePayload.email = email;
-    if (mobile) profilePayload.mobile_number = mobile;
+    profilePayload.mobile_number = normalizedMobile;
 
     const { data: createdDetail, error: detailInsertError } = await supabase
       .from('tbl_AccountDetail')
@@ -227,10 +248,24 @@ export async function POST(request) {
       );
     }
 
+    const otpResult = await sendSupabasePhoneOtp(supabase, normalizedMobile);
+    const e164Phone = otpResult.phone || toE164PhMobile(normalizedMobile);
+    const verifyPath = `/verify-account?phone=${encodeURIComponent(e164Phone || normalizedMobile)}`;
+
     return NextResponse.json(
       {
-        message: 'Staff account created successfully.',
-        account: { ...createdDetail, is_active: true },
+        message: otpResult.sent
+          ? `Staff account created. Verification OTP sent to ${e164Phone} via Supabase Phone Auth.`
+          : `Staff account created, but SMS OTP could not be sent (${otpResult.error || 'configure Phone Auth in Supabase'}).`,
+        account: {
+          ...createdDetail,
+          is_active: true,
+          verification_status: 'Unverified',
+        },
+        phone: e164Phone,
+        verifyPath,
+        otpSent: otpResult.sent,
+        otpError: otpResult.error || null,
       },
       { status: 201 }
     );

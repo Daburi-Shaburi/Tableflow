@@ -5,6 +5,7 @@ import ConfirmStep from './ConfirmStep';
 import QueueNumberStep from './QueueNumberStep';
 import NameStep from './NameStep';
 import { createQueueTicket } from '../lib/queueService';
+import { KioskBrandLogo } from '../components/BrandLogo';
 
 const MAX_PAX = 20;
 const PAX_OPTIONS = Array.from({ length: MAX_PAX }, (_, i) => i + 1);
@@ -128,16 +129,7 @@ export default function Queue() {
   return (
     <>
       <main className="kiosk-screen">
-        <div className="logo-area">
-          <img
-            className="logo-image"
-            src="/logo.png"
-            alt="UNLTD 199 Samgyupsal Korean Grill House"
-          />
-          <div className="logo-fallback">
-            UNLTD 199<small>Samgyupsal Korean Grill House</small>
-          </div>
-        </div>
+        <KioskBrandLogo />
 
         <h1 className="screen-title">Please provide the number of people dining:</h1>
 

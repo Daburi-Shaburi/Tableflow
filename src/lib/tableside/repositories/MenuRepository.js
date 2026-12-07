@@ -21,16 +21,30 @@ function isMissingDeletedAtColumnError(error) {
   return error.code === '42703' || msg.includes('deleted_at');
 }
 
+function isMissingUnitColumnError(error) {
+  if (!error) return false;
+  const msg = String(error.message || '').toLowerCase();
+  return error.code === '42703' && msg.includes('unit');
+}
+
+export const MENU_UNIT_OPTIONS = ['Serving', 'bottle', 'pcs', 'g', 'L'];
+
+function normalizeMenuUnit(raw) {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (!clean) return null;
+  if (clean === 'liter') return 'L';
+  return MENU_UNIT_OPTIONS.find((opt) => opt.toLowerCase() === clean) || null;
+}
+
 function normalizeMenuRow(item, fallbackCategoryName = 'General') {
   return {
     menu_item_id: item.menu_item_id,
     category_id: item.category_id,
     category_name: item.tbl_MenuCategory?.category_type || fallbackCategoryName,
     inventory_id: item.inventory_id ?? null,
-    unit: item.tbl_Inventory?.unit || '—',
+    unit: item.unit || item.tbl_Inventory?.unit || '—',
     item_name: item.item_name,
     price: Number(item.price) || 0,
-    description: item.description || '',
     image: item.image || null,
     is_available: Boolean(item.is_available),
   };
@@ -61,7 +75,6 @@ export default class MenuRepository {
         category_id,
         item_name,
         price,
-        description,
         image,
         is_available,
         tbl_MenuCategory (
@@ -102,7 +115,6 @@ export default class MenuRepository {
         category_name: item.tbl_MenuCategory?.category_type || 'General',
         item_name: item.item_name,
         price: Number(item.price) || 0,
-        description: item.description || '',
         image: item.image || null,
         is_available: item.is_available,
       }));
@@ -116,13 +128,30 @@ export default class MenuRepository {
    * Fetches all non-deleted menu items (available and unavailable) for Owner management.
    */
   async getAllMenuItems() {
-    const selectFields = `
+    const selectFieldsWithUnit = `
       menu_item_id,
       category_id,
       inventory_id,
       item_name,
       price,
-      description,
+      image,
+      unit,
+      is_available,
+      tbl_MenuCategory (
+        category_id,
+        category_type
+      ),
+      tbl_Inventory (
+        inventory_id,
+        unit
+      )
+    `;
+    const selectFieldsFallback = `
+      menu_item_id,
+      category_id,
+      inventory_id,
+      item_name,
+      price,
       image,
       is_available,
       tbl_MenuCategory (
@@ -137,14 +166,31 @@ export default class MenuRepository {
 
     let { data, error } = await this.#supabase
       .from('tbl_MenuItem')
-      .select(selectFields)
+      .select(selectFieldsWithUnit)
       .is('deleted_at', null)
       .order('item_name', { ascending: true });
 
     if (isMissingDeletedAtColumnError(error)) {
       const retry = await this.#supabase
         .from('tbl_MenuItem')
-        .select(selectFields)
+        .select(selectFieldsWithUnit)
+        .order('item_name', { ascending: true });
+      data = retry.data;
+      error = retry.error;
+
+      if (isMissingUnitColumnError(error)) {
+        const fallbackRetry = await this.#supabase
+          .from('tbl_MenuItem')
+          .select(selectFieldsFallback)
+          .order('item_name', { ascending: true });
+        data = fallbackRetry.data;
+        error = fallbackRetry.error;
+      }
+    } else if (isMissingUnitColumnError(error)) {
+      const retry = await this.#supabase
+        .from('tbl_MenuItem')
+        .select(selectFieldsFallback)
+        .is('deleted_at', null)
         .order('item_name', { ascending: true });
       data = retry.data;
       error = retry.error;
@@ -180,22 +226,16 @@ export default class MenuRepository {
   /**
    * Validates and resolves menu item input fields for create and update operations.
    */
-  async #validateAndPrepareItemInput({ itemName, description, price, category }, excludeMenuItemId = null) {
+  async #validateAndPrepareItemInput({ itemName, price, category, unit }, excludeMenuItemId = null) {
     const cleanName = String(itemName || '').trim();
-    const cleanDescription = String(description || '').trim();
     const parsedPrice = Number(price);
+    const canonicalUnit = normalizeMenuUnit(unit);
 
     if (!cleanName) {
       throw new MenuValidationError('Item name is required.', 400);
     }
     if (cleanName.length > 100) {
       throw new MenuValidationError('Item name must be 100 characters or fewer.', 400);
-    }
-    if (!cleanDescription) {
-      throw new MenuValidationError('Description is required.', 400);
-    }
-    if (cleanDescription.length > 300) {
-      throw new MenuValidationError('Description must be 300 characters or fewer.', 400);
     }
     if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
       throw new MenuValidationError('Price must be a valid amount greater than 0.', 400);
@@ -204,6 +244,12 @@ export default class MenuRepository {
     const matchedCategory = await this.findCategoryByName(category);
     if (!matchedCategory) {
       throw new MenuValidationError('Please select a valid category (Sides, Drinks, or Dessert).', 400);
+    }
+    if (!canonicalUnit) {
+      throw new MenuValidationError(
+        'Please select a valid unit of measurement (Serving, bottle, pcs, g, or L).',
+        400
+      );
     }
 
     let dupQuery = this.#supabase
@@ -240,9 +286,9 @@ export default class MenuRepository {
 
     return {
       cleanName,
-      cleanDescription,
       roundedPrice: Math.round(parsedPrice * 100) / 100,
       matchedCategory,
+      canonicalUnit,
     };
   }
 
@@ -291,52 +337,82 @@ export default class MenuRepository {
    * Defaults is_available to false until Inventory Staff links stock to it.
    */
   async createMenuItem(input) {
-    const { cleanName, cleanDescription, roundedPrice, matchedCategory } =
+    const { cleanName, roundedPrice, matchedCategory, canonicalUnit } =
       await this.#validateAndPrepareItemInput(input);
 
     const insertPayload = {
       category_id: matchedCategory.category_id,
       item_name: cleanName,
-      description: cleanDescription,
       price: roundedPrice,
+      unit: canonicalUnit,
       is_available: false,
     };
     if (input.imageUrl) {
       insertPayload.image = input.imageUrl;
     }
 
-    const { data: created, error: insertError } = await this.#supabase
+    const selectWithUnit = `
+      menu_item_id,
+      category_id,
+      inventory_id,
+      item_name,
+      price,
+      image,
+      unit,
+      is_available,
+      tbl_MenuCategory (
+        category_id,
+        category_type
+      ),
+      tbl_Inventory (
+        inventory_id,
+        unit
+      )
+    `;
+    const selectFallback = `
+      menu_item_id,
+      category_id,
+      inventory_id,
+      item_name,
+      price,
+      image,
+      is_available,
+      tbl_MenuCategory (
+        category_id,
+        category_type
+      ),
+      tbl_Inventory (
+        inventory_id,
+        unit
+      )
+    `;
+
+    let { data: created, error: insertError } = await this.#supabase
       .from('tbl_MenuItem')
       .insert(insertPayload)
-      .select(`
-        menu_item_id,
-        category_id,
-        inventory_id,
-        item_name,
-        price,
-        description,
-        image,
-        is_available,
-        tbl_MenuCategory (
-          category_id,
-          category_type
-        ),
-        tbl_Inventory (
-          inventory_id,
-          unit
-        )
-      `)
+      .select(selectWithUnit)
       .single();
+
+    if (isMissingUnitColumnError(insertError)) {
+      const { unit: _ignored, ...fallbackPayload } = insertPayload;
+      const retry = await this.#supabase
+        .from('tbl_MenuItem')
+        .insert(fallbackPayload)
+        .select(selectFallback)
+        .single();
+      created = retry.data;
+      insertError = retry.error;
+    }
 
     if (insertError || !created) {
       throw new Error(insertError?.message || 'Failed to register menu item.');
     }
 
-    return normalizeMenuRow(created, matchedCategory.category_type);
+    return normalizeMenuRow({ ...created, unit: created.unit || canonicalUnit }, matchedCategory.category_type);
   }
 
   /**
-   * Updates an active menu item's Name, Description, Price, and Category.
+   * Updates an active menu item's Name, Description, Price, Category, and Unit.
    */
   async updateMenuItem(menuItemId, input) {
     const numericId = Number(menuItemId);
@@ -368,48 +444,86 @@ export default class MenuRepository {
       throw new MenuValidationError('Menu item not found.', 404);
     }
 
-    const { cleanName, cleanDescription, roundedPrice, matchedCategory } =
+    const { cleanName, roundedPrice, matchedCategory, canonicalUnit } =
       await this.#validateAndPrepareItemInput(input, numericId);
 
     const updatePayload = {
       category_id: matchedCategory.category_id,
       item_name: cleanName,
-      description: cleanDescription,
       price: roundedPrice,
+      unit: canonicalUnit,
     };
     if (input.imageUrl !== undefined) {
       updatePayload.image = input.imageUrl;
     }
 
-    const { data: updated, error: updateError } = await this.#supabase
+    const selectWithUnit = `
+      menu_item_id,
+      category_id,
+      inventory_id,
+      item_name,
+      price,
+      image,
+      unit,
+      is_available,
+      tbl_MenuCategory (
+        category_id,
+        category_type
+      ),
+      tbl_Inventory (
+        inventory_id,
+        unit
+      )
+    `;
+    const selectFallback = `
+      menu_item_id,
+      category_id,
+      inventory_id,
+      item_name,
+      price,
+      image,
+      is_available,
+      tbl_MenuCategory (
+        category_id,
+        category_type
+      ),
+      tbl_Inventory (
+        inventory_id,
+        unit
+      )
+    `;
+
+    let { data: updated, error: updateError } = await this.#supabase
       .from('tbl_MenuItem')
       .update(updatePayload)
       .eq('menu_item_id', numericId)
-      .select(`
-        menu_item_id,
-        category_id,
-        inventory_id,
-        item_name,
-        price,
-        description,
-        image,
-        is_available,
-        tbl_MenuCategory (
-          category_id,
-          category_type
-        ),
-        tbl_Inventory (
-          inventory_id,
-          unit
-        )
-      `)
+      .select(selectWithUnit)
       .single();
+
+    if (isMissingUnitColumnError(updateError)) {
+      const { unit: _ignored, ...fallbackPayload } = updatePayload;
+      const retry = await this.#supabase
+        .from('tbl_MenuItem')
+        .update(fallbackPayload)
+        .eq('menu_item_id', numericId)
+        .select(selectFallback)
+        .single();
+      updated = retry.data;
+      updateError = retry.error;
+    }
 
     if (updateError || !updated) {
       throw new Error(updateError?.message || 'Failed to update menu item.');
     }
 
-    return normalizeMenuRow(updated, matchedCategory.category_type);
+    if (updated.inventory_id) {
+      await this.#supabase
+        .from('tbl_Inventory')
+        .update({ unit: canonicalUnit })
+        .eq('inventory_id', updated.inventory_id);
+    }
+
+    return normalizeMenuRow({ ...updated, unit: updated.unit || canonicalUnit }, matchedCategory.category_type);
   }
 
   /**

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { KioskBrandLogo } from '../components/BrandLogo';
 
 const MAX_NAME = 20;
 const MIN_LETTERS = 2;
@@ -68,16 +69,7 @@ export default function NameStep({ initialName = '', onBack, onNext }) {
 
   return (
     <main className="kiosk-screen">
-      <div className="logo-area">
-        <img
-          className="logo-image"
-          src="/logo.png"
-          alt="UNLTD 199 Samgyupsal Korean Grill House"
-        />
-        <div className="logo-fallback">
-          UNLTD 199<small>Samgyupsal Korean Grill House</small>
-        </div>
-      </div>
+      <KioskBrandLogo />
 
       <h1 className="screen-title">Please enter your name or nickname.</h1>
 

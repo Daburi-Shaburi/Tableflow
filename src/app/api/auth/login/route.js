@@ -19,7 +19,7 @@ export async function POST(request) {
 
     const { data: cred, error: credError } = await supabase
       .from('tbl_UserCredentials')
-      .select('user_id, username, password_hash, is_active')
+      .select('user_id, username, password_hash, is_active, verification_status')
       .ilike('username', cleanUsername)
       .single();
 
@@ -61,6 +61,17 @@ export async function POST(request) {
     if (accountError || !account || !account.role) {
       return NextResponse.json(
         { message: 'Account role details were not found.' },
+        { status: 403 }
+      );
+    }
+
+    const isOwner = String(account.role).trim().toLowerCase() === 'owner';
+    if (!isOwner && String(cred.verification_status || '').trim().toLowerCase() !== 'verified') {
+      return NextResponse.json(
+        {
+          message:
+            'This account is not yet verified. Please verify your mobile number using the link sent to you.',
+        },
         { status: 403 }
       );
     }

@@ -10,7 +10,7 @@ const LOW_STOCK_RATIO = 0.25; // low stock = 25% or less of the full stock level
 const HISTORY_LIMIT = 200;
 const INV_PER_PAGE = 10;
 const HISTORY_PER_PAGE = 10;
-const UNIT_OPTIONS = ['pcs', 'kg', 'g', 'L', 'mL', 'pack', 'packs', 'bottle', 'bottles', 'cup', 'serving'];
+const UNIT_OPTIONS = ['Serving', 'bottle', 'pcs', 'kg', 'g', 'L', 'mL'];
 const DEFAULT_CATEGORIES = [
   'Meat',
   'Seafood',
@@ -58,6 +58,10 @@ const UNIT_CONVERSIONS = {
   ],
   L: [
     { unit: 'L', factor: 1 },
+    { unit: 'mL', factor: 0.001 },
+  ],
+  Liter: [
+    { unit: 'Liter', factor: 1 },
     { unit: 'mL', factor: 0.001 },
   ],
   mL: [
@@ -293,10 +297,31 @@ export default function InventoryDashboard({ user, onLogout }) {
   }, [updateTarget, updatingStock, batchesTarget, deleteTarget, deletingItem, logoutModalOpen]);
 
   // ---- Derived data -------------------------------------------------------
-  const selectedBatchItem = useMemo(
-    () => inventory.find((item) => String(item.inventory_id) === String(form.inventoryId)) || null,
-    [inventory, form.inventoryId]
-  );
+  const unlinkedMenuItems = useMemo(() => {
+    const invNames = new Set(
+      inventory.map((item) => String(item.item_name || '').trim().toLowerCase()).filter(Boolean)
+    );
+    return menuItems.filter(
+      (m) => !m.inventory_id && !invNames.has(String(m.item_name || '').trim().toLowerCase())
+    );
+  }, [menuItems, inventory]);
+
+  const selectedBatchItem = useMemo(() => {
+    const val = String(form.inventoryId || '');
+    if (val.startsWith('menu:')) {
+      const menuId = val.slice(5);
+      const m = menuItems.find((item) => String(item.menu_item_id) === menuId);
+      if (!m) return null;
+      return {
+        menu_item_id: m.menu_item_id,
+        item_name: m.item_name,
+        unit: m.unit || 'pcs',
+        category: m?.tbl_MenuCategory?.category_type ?? m?.category ?? m?.category_name ?? 'Uncategorized',
+        isUnlinkedMenuItem: true,
+      };
+    }
+    return inventory.find((item) => String(item.inventory_id) === val) || null;
+  }, [inventory, menuItems, form.inventoryId]);
 
   const menuByInventoryId = useMemo(() => {
     const map = new Map();
@@ -758,7 +783,10 @@ export default function InventoryDashboard({ user, onLogout }) {
     setForm((prev) => {
       const next = { ...prev, [field]: value };
       if (field === 'inventoryId') {
-        const matched = inventory.find((item) => String(item.inventory_id) === String(value));
+        const val = String(value || '');
+        const matched = val.startsWith('menu:')
+          ? menuItems.find((item) => String(item.menu_item_id) === val.slice(5))
+          : inventory.find((item) => String(item.inventory_id) === val);
         next.unit = matched?.unit || '';
         next.inputUnit = matched?.unit || '';
       }
@@ -797,15 +825,24 @@ export default function InventoryDashboard({ user, onLogout }) {
     try {
       const baseUnit = selectedBatchItem?.unit || form.unit || 'pcs';
       const convertedQty = convertToBaseUnit(form.qty, form.inputUnit || baseUnit, baseUnit);
+      const payload = selectedBatchItem?.isUnlinkedMenuItem
+        ? {
+            action: 'add_batch',
+            menuItemId: selectedBatchItem.menu_item_id,
+            quantity: convertedQty,
+            expiry: form.expiry || null,
+          }
+        : {
+            action: 'add_batch',
+            inventoryId: Number(form.inventoryId),
+            quantity: convertedQty,
+            expiry: form.expiry || null,
+          };
+
       const res = await fetch('/api/inventory', {
         method: 'POST',
         headers: staffHeaders,
-        body: JSON.stringify({
-          action: 'add_batch',
-          inventoryId: Number(form.inventoryId),
-          quantity: convertedQty,
-          expiry: form.expiry || null,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json().catch(() => ({}));
@@ -1487,15 +1524,36 @@ export default function InventoryDashboard({ user, onLogout }) {
                         onChange={(e) => updateField('inventoryId', e.target.value)}
                       >
                         <option value="">
-                          {inventory.length === 0
-                            ? 'No inventory items yet'
-                            : 'Select an inventory item'}
+                          {inventory.length === 0 && unlinkedMenuItems.length === 0
+                            ? 'No inventory or menu items yet'
+                            : 'Select an inventory or menu item'}
                         </option>
-                        {inventory.map((item) => (
-                          <option key={item.inventory_id} value={item.inventory_id}>
-                            {item.item_name}
-                          </option>
-                        ))}
+                        {unlinkedMenuItems.length > 0 ? (
+                          <>
+                            {inventory.length > 0 && (
+                              <optgroup label="Inventory Items">
+                                {inventory.map((item) => (
+                                  <option key={item.inventory_id} value={item.inventory_id}>
+                                    {item.item_name}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            <optgroup label="Menu Items (Not Yet in Inventory)">
+                              {unlinkedMenuItems.map((m) => (
+                                <option key={`menu-${m.menu_item_id}`} value={`menu:${m.menu_item_id}`}>
+                                  {m.item_name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          </>
+                        ) : (
+                          inventory.map((item) => (
+                            <option key={item.inventory_id} value={item.inventory_id}>
+                              {item.item_name}
+                            </option>
+                          ))
+                        )}
                       </select>
                     </div>
                     {errors.inventoryId && <p className="field-error" role="alert">{errors.inventoryId}</p>}

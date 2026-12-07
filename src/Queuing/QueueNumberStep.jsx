@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { KioskBrandLogo } from '../components/BrandLogo';
 
 export default function QueueNumberStep({
   queueNumber = 'A-000',
@@ -22,16 +23,7 @@ export default function QueueNumberStep({
 
   return (
     <main className="kiosk-screen">
-      <div className="logo-area">
-        <img
-          className="logo-image"
-          src="/logo.png"
-          alt="UNLTD 199 Samgyupsal Korean Grill House"
-        />
-        <div className="logo-fallback">
-          UNLTD 199<small>Samgyupsal Korean Grill House</small>
-        </div>
-      </div>
+      <KioskBrandLogo />
 
       <h1 className="screen-title screen-title--large">Your Queue Number</h1>
 

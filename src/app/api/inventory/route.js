@@ -174,18 +174,116 @@ export async function POST(request) {
 
     if (action === 'add_batch') {
       const inventoryId = Number(body.inventoryId);
-      if (!Number.isInteger(inventoryId) || inventoryId <= 0) {
-        return NextResponse.json({ message: 'Please select an existing inventory item.' }, { status: 400 });
-      }
+      const menuItemId = Number(body.menuItemId);
+      let existing = null;
 
-      const { data: existing, error: invLookupErr } = await supabase
-        .from('tbl_Inventory')
-        .select('*')
-        .eq('inventory_id', inventoryId)
-        .maybeSingle();
+      if (Number.isInteger(inventoryId) && inventoryId > 0) {
+        const { data, error: invLookupErr } = await supabase
+          .from('tbl_Inventory')
+          .select('*')
+          .eq('inventory_id', inventoryId)
+          .maybeSingle();
 
-      if (invLookupErr || !existing) {
-        return NextResponse.json({ message: 'Selected inventory item was not found.' }, { status: 404 });
+        if (invLookupErr || !data) {
+          return NextResponse.json({ message: 'Selected inventory item was not found.' }, { status: 404 });
+        }
+        existing = data;
+      } else if (Number.isInteger(menuItemId) && menuItemId > 0) {
+        const { data: menuItem, error: menuErr } = await supabase
+          .from('tbl_MenuItem')
+          .select('*, tbl_MenuCategory ( category_type )')
+          .eq('menu_item_id', menuItemId)
+          .maybeSingle();
+
+        if (menuErr || !menuItem) {
+          return NextResponse.json({ message: 'Selected menu item was not found.' }, { status: 404 });
+        }
+
+        if (menuItem.inventory_id) {
+          const { data: linkedInv } = await supabase
+            .from('tbl_Inventory')
+            .select('*')
+            .eq('inventory_id', menuItem.inventory_id)
+            .maybeSingle();
+          existing = linkedInv || null;
+        }
+
+        if (!existing) {
+          let dupInv = await supabase
+            .from('tbl_Inventory')
+            .select('*')
+            .ilike('item_name', menuItem.item_name)
+            .is('deleted_at', null)
+            .maybeSingle();
+
+          if (
+            dupInv.error &&
+            (dupInv.error.code === '42703' || String(dupInv.error.message || '').includes('deleted_at'))
+          ) {
+            dupInv = await supabase
+              .from('tbl_Inventory')
+              .select('*')
+              .ilike('item_name', menuItem.item_name)
+              .maybeSingle();
+          }
+
+          if (dupInv.data) {
+            existing = dupInv.data;
+          } else {
+            const category = menuItem.tbl_MenuCategory?.category_type || 'Uncategorized';
+            const unit = String(menuItem.unit || '').trim() || 'pcs';
+            let invInsert = await supabase
+              .from('tbl_Inventory')
+              .insert({
+                item_name: menuItem.item_name,
+                category,
+                quantity: 0,
+                unit,
+                expiration: expiry,
+                low_stock_threshold: 0,
+                status: 'Out of Stock',
+                last_updated_at: nowIso,
+              })
+              .select()
+              .single();
+
+            if (
+              invInsert.error &&
+              (invInsert.error.code === '42703' || String(invInsert.error.message || '').includes('category'))
+            ) {
+              invInsert = await supabase
+                .from('tbl_Inventory')
+                .insert({
+                  item_name: menuItem.item_name,
+                  quantity: 0,
+                  unit,
+                  expiration: expiry,
+                  low_stock_threshold: 0,
+                  status: 'Out of Stock',
+                  last_updated_at: nowIso,
+                })
+                .select()
+                .single();
+            }
+
+            if (invInsert.error || !invInsert.data) {
+              return NextResponse.json(
+                { message: invInsert.error?.message || 'Failed to create inventory record for menu item.' },
+                { status: 500 }
+              );
+            }
+            existing = invInsert.data;
+          }
+        }
+
+        if (existing && Number(menuItem.inventory_id) !== Number(existing.inventory_id)) {
+          await supabase
+            .from('tbl_MenuItem')
+            .update({ inventory_id: existing.inventory_id })
+            .eq('menu_item_id', menuItem.menu_item_id);
+        }
+      } else {
+        return NextResponse.json({ message: 'Please select an existing inventory or menu item.' }, { status: 400 });
       }
 
       const { data: createdBatch, error: batchErr } = await supabase

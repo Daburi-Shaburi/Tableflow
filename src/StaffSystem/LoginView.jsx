@@ -220,7 +220,20 @@ export default function LoginView({ onLoginSuccess }) {
                 <svg className="icon" aria-hidden="true">
                   <use href="#icon-alert" />
                 </svg>
-                <span id="login-error-text">{errorMsg}</span>
+                <span id="login-error-text">
+                  {errorMsg}
+                  {errorMsg.toLowerCase().includes('not yet verified') && (
+                    <>
+                      {' '}
+                      <a
+                        href="/verify-account"
+                        style={{ color: '#9b3d28', fontWeight: 700, textDecoration: 'underline' }}
+                      >
+                        Verify Mobile Number
+                      </a>
+                    </>
+                  )}
+                </span>
               </p>
             )}
 

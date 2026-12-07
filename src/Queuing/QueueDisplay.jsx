@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase/client';
+import { BrandFlameIcon } from '../components/BrandLogo';
 import './queue-display.css';
 
 function playCallChime() {
@@ -168,9 +169,7 @@ export default function QueueDisplay() {
       <header className="qdisplay-topbar">
         <div className="qdisplay-brand">
           <span className="qdisplay-brand-badge" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M12 2c.7 3.2 4.8 5.2 4.8 10a4.8 4.8 0 0 1-9.6 0c0-1.8.8-3.2 2-4.2.1 1.2.6 2 1.5 2.5C10.5 7.5 11 4.4 12 2z" />
-            </svg>
+            <BrandFlameIcon />
           </span>
           <div>
             <h1 className="qdisplay-title">UNLTD 199</h1>

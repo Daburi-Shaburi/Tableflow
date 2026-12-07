@@ -3,7 +3,7 @@ import { createMenuManagementContext, TableAccessError } from '../../../../lib/t
 import { MenuValidationError } from '../../../../lib/tableside/repositories/MenuRepository';
 
 /**
- * PATCH /api/menu/[id] - Updates a menu item's name, description, price, and category (Owner only).
+ * PATCH /api/menu/[id] - Updates a menu item's name, price, category, and unit (Owner only).
  */
 export async function PATCH(request, { params }) {
   try {
@@ -15,17 +15,17 @@ export async function PATCH(request, { params }) {
 
     const contentType = request.headers.get('content-type') || '';
     let itemName;
-    let description;
     let price;
     let category;
+    let unit;
     let imageFile = null;
 
     if (contentType.includes('multipart/form-data')) {
       const formData = await request.formData();
       itemName = formData.get('name') ?? formData.get('item_name');
-      description = formData.get('description');
       price = formData.get('price');
       category = formData.get('category');
+      unit = formData.get('unit');
       const uploaded = formData.get('image');
       if (uploaded && typeof uploaded === 'object' && uploaded.size > 0) {
         imageFile = uploaded;
@@ -33,9 +33,9 @@ export async function PATCH(request, { params }) {
     } else {
       const body = await request.json().catch(() => ({}));
       itemName = body.name ?? body.item_name;
-      description = body.description;
       price = body.price;
       category = body.category;
+      unit = body.unit;
     }
 
     let imageUrl;
@@ -45,9 +45,9 @@ export async function PATCH(request, { params }) {
 
     const item = await menuRepo.updateMenuItem(id, {
       itemName,
-      description,
       price,
       category,
+      unit,
       imageUrl,
     });
 

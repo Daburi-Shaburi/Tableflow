@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
+import { buildStaffAuthHeaders } from '../../lib/staffAuthHeaders';
 
 const INITIAL_REG_FORM = {
   firstName: '',
@@ -113,6 +114,8 @@ export default function StaffAccountsView({
   const [showPassword, setShowPassword] = useState(false);
   const [regError, setRegError] = useState('');
   const [regSuccess, setRegSuccess] = useState('');
+  const [verificationBanner, setVerificationBanner] = useState(null);
+  const [resendingUserId, setResendingUserId] = useState(null);
   const [submittingReg, setSubmittingReg] = useState(false);
 
   const [editingAccount, setEditingAccount] = useState(null);
@@ -126,12 +129,7 @@ export default function StaffAccountsView({
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  const authToken = user?.authToken;
-  const authHeaders = useMemo(() => {
-    const h = {};
-    if (authToken) h['Authorization'] = `Bearer ${authToken}`;
-    return h;
-  }, [authToken]);
+  const authHeaders = useMemo(() => buildStaffAuthHeaders(user), [user]);
 
   const loadProvinces = async () => {
     try {
@@ -446,6 +444,11 @@ export default function StaffAccountsView({
       setRegFieldErrors({});
       setShowPassword(false);
       setRegSuccess(data.message || 'Staff account created successfully.');
+      setVerificationBanner({
+        url: data.verifyPath || `/verify-account?phone=${encodeURIComponent(regForm.mobile.trim())}`,
+        mobile: data.phone || regForm.mobile.trim(),
+        otpSent: Boolean(data.otpSent),
+      });
       await fetchAccountsList({ showSpinner: false });
       setView('staff');
     } catch {
@@ -457,6 +460,35 @@ export default function StaffAccountsView({
 
   function isProtectedOwnerAccount(acc) {
     return !isOwner && String(acc?.role || '').trim().toLowerCase() === 'owner';
+  }
+
+  async function handleResendVerification(acc) {
+    const targetId = acc.user_id ?? acc.staff_id;
+    if (!targetId || resendingUserId) return;
+    setResendingUserId(targetId);
+    setAccountsError('');
+    setRegSuccess('');
+    try {
+      const res = await fetch(`/api/admin/accounts/${targetId}/resend-verification`, {
+        method: 'POST',
+        headers: { ...authHeaders },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAccountsError(data.message || 'Failed to resend verification link.');
+        return;
+      }
+      setRegSuccess(data.message || 'Verification OTP sent.');
+      setVerificationBanner({
+        url: `/verify-account?phone=${encodeURIComponent(data.phone || getMobileNumber(acc))}`,
+        mobile: data.phone || getMobileNumber(acc),
+        otpSent: Boolean(data.otpSent),
+      });
+    } catch {
+      setAccountsError('Network error while resending verification link.');
+    } finally {
+      setResendingUserId(null);
+    }
   }
 
   function openEditModal(acc) {
@@ -651,6 +683,49 @@ export default function StaffAccountsView({
               {regSuccess}
             </p>
           )}
+          {verificationBanner && (
+            <div
+              role="status"
+              style={{
+                margin: '12px 16px',
+                padding: '12px 14px',
+                borderRadius: '10px',
+                border: '1px solid #ebd6c8',
+                background: '#fcf6ef',
+                fontSize: '0.88rem',
+                color: '#4a1b12',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+              }}
+            >
+              <div style={{ minWidth: 0, flex: '1 1 260px' }}>
+                <strong>
+                  {verificationBanner.otpSent
+                    ? `OTP sent to ${verificationBanner.mobile}.`
+                    : `Verification page (${verificationBanner.mobile}):`}
+                </strong>{' '}
+                Staff can enter their 6-digit OTP at{' '}
+                <a
+                  href={verificationBanner.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: '#9b3d28', wordBreak: 'break-all' }}
+                >
+                  {verificationBanner.url}
+                </a>
+              </div>
+              <button
+                type="button"
+                className="button button--outline button--small"
+                onClick={() => setVerificationBanner(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {accountsError && (
             <p
               className="form-error"
@@ -691,12 +766,35 @@ export default function StaffAccountsView({
                         {acc.is_active === false && (
                           <span className="inactive-tag">Inactive</span>
                         )}
+                        {String(acc.role || '').trim().toLowerCase() !== 'owner' &&
+                          String(acc.verification_status || '').trim().toLowerCase() !== 'verified' && (
+                            <span
+                              className="inactive-tag"
+                              style={{ background: '#fef3c7', color: '#92400e', marginLeft: '6px' }}
+                            >
+                              Unverified
+                            </span>
+                          )}
                       </td>
                       <td data-label="Mobile Number">{getMobileNumber(acc)}</td>
                       <td className="cell-email" data-label="Email">{getEmail(acc)}</td>
                       <td data-label="Role">{acc.role || '—'}</td>
                       <td className="col-actions" data-label="Actions">
                         <div className="row-actions">
+                          {acc.is_active !== false &&
+                            String(acc.role || '').trim().toLowerCase() !== 'owner' &&
+                            String(acc.verification_status || '').trim().toLowerCase() !== 'verified' && (
+                              <button
+                                type="button"
+                                className="button button--outline button--small"
+                                disabled={resendingUserId === (acc.user_id ?? acc.staff_id)}
+                                onClick={() => handleResendVerification(acc)}
+                              >
+                                {resendingUserId === (acc.user_id ?? acc.staff_id)
+                                  ? 'Sending...'
+                                  : 'Resend OTP'}
+                              </button>
+                            )}
                           <button
                             type="button"
                             className="button button--primary button--small"

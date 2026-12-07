@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
+import { buildStaffAuthHeaders } from '../../../lib/staffAuthHeaders';
 import { supabase } from '../../../lib/supabase/client';
 import { TABLE_STATUS } from '../../../lib/tableside/models/Table';
 import { downloadTableQrPng, printTableQrCards } from '../../Shared/tableQrActions';
@@ -26,14 +27,7 @@ export default function TableConfigView({ user, isVisible }) {
   const [qrNotice, setQrNotice] = useState('');
   const [copied, setCopied] = useState(false);
 
-  const authToken = user?.authToken;
-  const staffHeaders = useMemo(() => {
-    const headers = {};
-    if (authToken) {
-      headers['Authorization'] = `Bearer ${authToken}`;
-    }
-    return headers;
-  }, [authToken]);
+  const staffHeaders = useMemo(() => buildStaffAuthHeaders(user), [user]);
 
   // Fetch all tables via backend controller
   const fetchTables = useCallback(async () => {

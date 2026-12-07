@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase/client';
+import { KioskBrandLogo } from '../components/BrandLogo';
 import './style.css';
 import './responsive.css';
 
@@ -66,16 +67,7 @@ export default function QueueViewStep({
 
   return (
     <main className="kiosk-screen">
-      <div className="logo-area">
-        <img
-          className="logo-image"
-          src="/logo.png"
-          alt="UNLTD 199 Samgyupsal Korean Grill House"
-        />
-        <div className="logo-fallback">
-          UNLTD 199<small>Samgyupsal Korean Grill House</small>
-        </div>
-      </div>
+      <KioskBrandLogo />
 
       <h1 className="screen-title screen-title--large screen-title--tight">
         Customer Queue View

@@ -15,6 +15,64 @@ export default function WaiterDashboard({ user, onLogout }) {
   const [activeModal, setActiveModal] = useState(null); // null | 'view-orders' | 'confirm-done' | 'remove-item' | 'confirm-logout' | 'confirm-assistance'
   const [addonOrders, setAddonOrders] = useState([]);
   const [assistanceRequests, setAssistanceRequests] = useState([]);
+  const [cancelTargetOrder, setCancelTargetOrder] = useState(null);
+  const [cancelSelectedItemIds, setCancelSelectedItemIds] = useState([]);
+  const [cancellingOrder, setCancellingOrder] = useState(false);
+  const [cancelError, setCancelError] = useState('');
+
+  const openCancelOrderModal = (order) => {
+    const items = order?.tbl_OrderItem || [];
+    setCancelTargetOrder(order);
+    setCancelSelectedItemIds(items.length === 1 ? [Number(items[0].order_item_id)] : []);
+    setCancelError('');
+    setActiveModal('cancel-order');
+  };
+
+  const toggleCancelItem = (itemId) => {
+    const numId = Number(itemId);
+    setCancelSelectedItemIds((prev) =>
+      prev.includes(numId) ? prev.filter((id) => id !== numId) : [...prev, numId]
+    );
+    if (cancelError) setCancelError('');
+  };
+
+  const handleConfirmCancelOrder = async () => {
+    if (!cancelTargetOrder || cancellingOrder) return;
+    const items = cancelTargetOrder.tbl_OrderItem || [];
+    if (items.length > 0 && cancelSelectedItemIds.length === 0) {
+      setCancelError('Please select at least one unavailable item to cancel.');
+      return;
+    }
+
+    setCancellingOrder(true);
+    setCancelError('');
+    try {
+      const cancelledByUserId = user?.id ?? user?.user_id ?? null;
+      const res = await fetch(`/api/waiter/orders/${cancelTargetOrder.order_id}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderItemIds: cancelSelectedItemIds,
+          staffId: cancelledByUserId,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCancelError(data.message || 'Failed to cancel order.');
+        return;
+      }
+
+      setActiveModal(null);
+      setCancelTargetOrder(null);
+      setCancelSelectedItemIds([]);
+      await loadWaiterData();
+    } catch (err) {
+      console.error('Cancel order error:', err);
+      setCancelError('Network error while cancelling order.');
+    } finally {
+      setCancellingOrder(false);
+    }
+  };
 
   const loadWaiterData = useCallback(async () => {
     try {
@@ -298,33 +356,44 @@ export default function WaiterDashboard({ user, onLogout }) {
                       )}
                     </div>
 
-                    <button
-                      className="button button--primary"
-                      onClick={async () => {
-                        const completedByUserId = user?.id ?? user?.user_id ?? null;
-                        const res = await fetch(
-                          `/api/waiter/orders/${order.order_id}/complete`,
-                          {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ staffId: completedByUserId }),
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
+                      <button
+                        type="button"
+                        className="button button--primary"
+                        onClick={async () => {
+                          const completedByUserId = user?.id ?? user?.user_id ?? null;
+                          const res = await fetch(
+                            `/api/waiter/orders/${order.order_id}/complete`,
+                            {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ staffId: completedByUserId }),
+                            }
+                          );
+
+                          if (!res.ok) {
+                            const data = await res.json().catch(() => ({}));
+                            alert(data.message || 'Failed to mark order as completed.');
+                            return;
                           }
-                        );
 
-                        if (!res.ok) {
-                          const data = await res.json().catch(() => ({}));
-                          alert(data.message || 'Failed to mark order as completed.');
-                          return;
-                        }
-
-                        setAddonOrders((prev) =>
-                          prev.filter((o) => o.order_id !== order.order_id)
-                        );
-                        loadWaiterData();
-                      }}
-                    >
-                      Complete Order
-                    </button>
+                          setAddonOrders((prev) =>
+                            prev.filter((o) => o.order_id !== order.order_id)
+                          );
+                          loadWaiterData();
+                        }}
+                      >
+                        Complete Order
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--outline"
+                        style={{ color: '#b91c1c', borderColor: '#fca5a5' }}
+                        onClick={() => openCancelOrderModal(order)}
+                      >
+                        Cancel Order
+                      </button>
+                    </div>
                   </div>
                 ))
               )}
@@ -657,6 +726,96 @@ export default function WaiterDashboard({ user, onLogout }) {
                 }}
               >
                 Log out
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section
+          className="modal"
+          id="modal-cancel-order"
+          role="dialog"
+          aria-modal="true"
+          hidden={activeModal !== 'cancel-order'}
+        >
+          <div className="modal-bar modal-bar--fd modal-bar--danger">
+            <svg className="icon">
+              <use href="#icon-trash" />
+            </svg>
+            <span>Cancel Order</span>
+            <button
+              type="button"
+              className="modal-x"
+              aria-label="Close"
+              disabled={cancellingOrder}
+              onClick={() => setActiveModal(null)}
+            >
+              <svg className="icon">
+                <use href="#icon-close" />
+              </svg>
+            </button>
+          </div>
+          <div className="modal-body modal-body--left">
+            <h2 className="modal-title" style={{ marginBottom: '6px' }}>
+              {cancelTargetOrder
+                ? `Table ${cancelTargetOrder.tbl_Table?.table_number ?? cancelTargetOrder.table_id} · Order #${cancelTargetOrder.order_id}`
+                : 'Cancel Order'}
+            </h2>
+            <p className="modal-text modal-text--left">
+              {(cancelTargetOrder?.tbl_OrderItem || []).length > 1
+                ? 'Select which items are no longer available (out of stock):'
+                : 'Confirm cancelling this order because the item is out of stock?'}
+            </p>
+
+            {(cancelTargetOrder?.tbl_OrderItem || []).length > 0 && (
+              <div className="choice-list" style={{ marginTop: '10px' }}>
+                {cancelTargetOrder.tbl_OrderItem.map((item) => {
+                  const itemId = Number(item.order_item_id);
+                  const checked = cancelSelectedItemIds.includes(itemId);
+                  return (
+                    <label key={itemId} className="choice">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={cancellingOrder}
+                        onChange={() => toggleCancelItem(itemId)}
+                      />
+                      <span>
+                        {item.quantity}× {item.tbl_MenuItem?.item_name ?? 'Unknown item'}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+
+            {cancelError && (
+              <p style={{ color: '#b91c1c', fontSize: '0.88rem', marginTop: '10px', fontWeight: 600 }}>
+                {cancelError}
+              </p>
+            )}
+
+            <div className="modal-buttons" style={{ marginTop: '16px' }}>
+              <button
+                type="button"
+                className="button button--outline"
+                disabled={cancellingOrder}
+                onClick={() => setActiveModal(null)}
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                className="button button--primary"
+                style={{ background: '#b91c1c', borderColor: '#b91c1c' }}
+                disabled={
+                  cancellingOrder ||
+                  ((cancelTargetOrder?.tbl_OrderItem || []).length > 0 &&
+                    cancelSelectedItemIds.length === 0)
+                }
+                onClick={handleConfirmCancelOrder}
+              >
+                {cancellingOrder ? 'Cancelling...' : 'Confirm Cancel'}
               </button>
             </div>
           </div>

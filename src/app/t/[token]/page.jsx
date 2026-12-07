@@ -584,7 +584,7 @@ export default function CustomerTablesidePage({ params }) {
         timerState={timerState}
         warningMinutes={warningMinutes}
         table={tableData.table}
-        isClosed={remainingMs <= 0}
+        isClosed={false}
         billingOutRequested={Boolean(tableData.table.billing_out_ping)}
         menu={tableData.menu || []}
         orders={orders}
