@@ -3,6 +3,7 @@ const NAV_ITEMS = [
   { id: 'peak', label: 'Peak Analytics', icon: '#icon-pulse' },
   { id: 'items', label: 'Most Ordered Items', icon: '#icon-trophy' },
   { id: 'report', label: 'Sales Report', icon: '#icon-report' },
+  { id: 'inventory-report', label: 'Inventory Report', icon: '#icon-layers' },
   { id: 'transactions', label: 'Transactions', icon: '#icon-receipt' },
   { id: 'menu', label: 'Menu Management', icon: '#icon-utensils' },
   { id: 'tables', label: 'Table Configuration', icon: '#icon-table' },

@@ -14,6 +14,7 @@ import SalesTrendsView from './views/SalesTrendsView';
 import PeakAnalyticsView from './views/PeakAnalyticsView';
 import MostOrderedItemsView from './views/MostOrderedItemsView';
 import SalesReportView from './views/SalesReportView';
+import InventoryReportView from './views/InventoryReportView';
 import TransactionsView from './views/TransactionsView';
 import MenuManagementView from './views/MenuManagementView';
 import TableConfigView from './views/TableConfigView';
@@ -56,6 +57,7 @@ export default function OwnerDashboard({ user, onLogout }) {
         <PeakAnalyticsView isVisible={activeView === 'peak'} />
         <MostOrderedItemsView isVisible={activeView === 'items'} />
         <SalesReportView isVisible={activeView === 'report'} />
+        <InventoryReportView isVisible={activeView === 'inventory-report'} />
         <TransactionsView isVisible={activeView === 'transactions'} />
         <MenuManagementView user={ownerUser} isVisible={activeView === 'menu'} />
         <TableConfigView user={ownerUser} isVisible={activeView === 'tables'} />
