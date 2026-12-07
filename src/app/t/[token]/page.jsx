@@ -32,11 +32,51 @@ export default function CustomerTablesidePage({ params }) {
   const [cart, setCart] = useState([]);
   const [orders, setOrders] = useState([]);
   const [toastText, setToastText] = useState('');
-  const [paymentCompletedOpen, setPaymentCompletedOpen] = useState(false);
+  const [transactionEnded, setTransactionEnded] = useState(() => {
+    if (typeof window === 'undefined' || !token) return false;
+    try {
+      return window.sessionStorage.getItem(`tf_tx_ended_${token}`) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [endedTableNumber, setEndedTableNumber] = useState(null);
   const [now, setNow] = useState(() => Date.now());
 
   const activeSessionIdRef = useRef(null);
   const wasBillingOutRef = useRef(false);
+  const wasOccupiedRef = useRef(false);
+  const lastTableNumberRef = useRef(null);
+
+  const markTransactionEnded = useCallback(
+    (tableNum = null) => {
+      setTransactionEnded(true);
+      if (tableNum !== null && tableNum !== undefined) {
+        setEndedTableNumber(tableNum);
+      } else if (lastTableNumberRef.current !== null) {
+        setEndedTableNumber(lastTableNumberRef.current);
+      }
+      if (typeof window !== 'undefined' && token) {
+        try {
+          window.sessionStorage.setItem(`tf_tx_ended_${token}`, '1');
+        } catch {
+          // Ignore storage errors
+        }
+      }
+    },
+    [token]
+  );
+
+  const clearTransactionEnded = useCallback(() => {
+    setTransactionEnded(false);
+    if (typeof window !== 'undefined' && token) {
+      try {
+        window.sessionStorage.removeItem(`tf_tx_ended_${token}`);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [token]);
 
   const showToast = useCallback((msg) => {
     setToastText(msg);
@@ -50,12 +90,16 @@ export default function CustomerTablesidePage({ params }) {
     (data) => {
       setTableData(data);
       setInvalidToken(false);
+      if (data.table?.table_number !== undefined && data.table?.table_number !== null) {
+        lastTableNumberRef.current = data.table.table_number;
+      }
 
-      // AVAILABLE: table is on standby -> clear any old browser session/cart; no menu, no ordering
+      // AVAILABLE: table is closed / on standby -> clear any old browser session/cart
       if (!data.isOccupied || !data.sessionId) {
-        if (wasBillingOutRef.current) {
+        if (wasBillingOutRef.current || wasOccupiedRef.current) {
           wasBillingOutRef.current = false;
-          setPaymentCompletedOpen(true);
+          wasOccupiedRef.current = false;
+          markTransactionEnded(data.table?.table_number ?? null);
         }
         TableSession.syncWithServer(token, null);
         activeSessionIdRef.current = null;
@@ -66,7 +110,9 @@ export default function CustomerTablesidePage({ params }) {
       }
 
       // OCCUPIED: synchronize browser session with server's current sessionId
+      wasOccupiedRef.current = true;
       wasBillingOutRef.current = Boolean(data.table?.billing_out_ping);
+      clearTransactionEnded();
       setOrders(data.orders || []);
 
       if (activeSessionIdRef.current !== data.sessionId) {
@@ -76,7 +122,7 @@ export default function CustomerTablesidePage({ params }) {
         setCart(synced ? synced.getCart() : []);
       }
     },
-    [token]
+    [token, markTransactionEnded, clearTransactionEnded]
   );
 
   const loadData = useCallback(async () => {
@@ -93,6 +139,12 @@ export default function CustomerTablesidePage({ params }) {
       if (!res.ok || !data.valid) {
         TableSession.clearStorage(token);
         activeSessionIdRef.current = null;
+        if (wasBillingOutRef.current || wasOccupiedRef.current) {
+          wasBillingOutRef.current = false;
+          wasOccupiedRef.current = false;
+          markTransactionEnded(lastTableNumberRef.current);
+          return;
+        }
         setInvalidToken(true);
         setErrorMessage(data.message || 'Invalid table link.');
         return;
@@ -106,7 +158,7 @@ export default function CustomerTablesidePage({ params }) {
     } finally {
       setLoading(false);
     }
-  }, [token, applyServerPayload]);
+  }, [token, applyServerPayload, markTransactionEnded]);
 
   useEffect(() => {
     let ignore = false;
@@ -197,15 +249,6 @@ export default function CustomerTablesidePage({ params }) {
       clearInterval(fastPoll);
     };
   }, [waitingTableId, loadData]);
-
-  // Auto-hide the payment completed popup after 10 seconds
-  useEffect(() => {
-    if (!paymentCompletedOpen) return;
-    const timer = setTimeout(() => {
-      setPaymentCompletedOpen(false);
-    }, 10000);
-    return () => clearTimeout(timer);
-  }, [paymentCompletedOpen]);
 
   // Cart operations (persisted per active sessionId in localStorage)
   const handleAddToCart = (menuItem, quantity) => {
@@ -382,7 +425,106 @@ export default function CustomerTablesidePage({ params }) {
     );
   }
 
-  // 2. Invalid Table Link
+  // 2. Transaction Completed / Table Closed screen (after payment or table close)
+  if (transactionEnded) {
+    const displayTableNum = endedTableNumber ?? tableData?.table?.table_number;
+    return (
+      <div
+        id="table-transaction-ended-screen"
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#fdf4e4',
+          color: '#2a1a14',
+          fontFamily: 'Inter, sans-serif',
+          padding: '16px',
+          textAlign: 'center',
+        }}
+      >
+        <div
+          style={{
+            maxWidth: '440px',
+            width: '100%',
+            backgroundColor: '#ffffff',
+            borderRadius: '16px',
+            padding: '32px 24px',
+            boxShadow: '0 8px 26px rgba(90, 40, 20, 0.14)',
+            border: '1px solid #ebd9c3',
+            borderTop: '6px solid #2e8b57',
+          }}
+        >
+          <div
+            aria-hidden="true"
+            style={{
+              width: '56px',
+              height: '56px',
+              margin: '0 auto 14px',
+              borderRadius: '50%',
+              backgroundColor: '#e8f5ec',
+              color: '#2e8b57',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '1.75rem',
+              fontWeight: 800,
+            }}
+          >
+            ✓
+          </div>
+          {displayTableNum !== null && displayTableNum !== undefined && (
+            <p
+              style={{
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.08em',
+                color: '#9b4733',
+                margin: '0 0 8px',
+              }}
+            >
+              Table {displayTableNum}
+            </p>
+          )}
+          <h1
+            style={{
+              fontSize: '1.35rem',
+              fontWeight: 800,
+              color: '#2e8b57',
+              lineHeight: 1.35,
+              margin: '0 0 10px',
+            }}
+          >
+            Transaction Ended
+          </h1>
+          <p
+            style={{
+              fontSize: '0.96rem',
+              color: '#4a372f',
+              lineHeight: 1.6,
+              margin: '0 0 14px',
+            }}
+          >
+            Your transaction has ended and this table is now closed. Thank you for dining with us
+            at <strong>UNLTD 199</strong>!
+          </p>
+          <p
+            style={{
+              fontSize: '0.84rem',
+              color: '#8a7468',
+              margin: 0,
+            }}
+          >
+            You may now close this page.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // 2b. Invalid Table Link
   if (invalidToken || !tableData) {
     return (
       <div
@@ -488,60 +630,6 @@ export default function CustomerTablesidePage({ params }) {
             Your table is not open yet. Please wait for staff.
           </h1>
         </div>
-
-        {paymentCompletedOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="payment-completed-title"
-            style={{
-              position: 'fixed',
-              inset: 0,
-              backgroundColor: 'rgba(42, 26, 20, 0.55)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '24px',
-              zIndex: 9999,
-            }}
-          >
-            <div
-              style={{
-                maxWidth: '420px',
-                width: '100%',
-                backgroundColor: '#ffffff',
-                borderRadius: '16px',
-                padding: '32px 28px',
-                boxShadow: '0 12px 32px rgba(42, 26, 20, 0.25)',
-                border: '1px solid #ebd9c3',
-                borderTop: '6px solid #2e8b57',
-                textAlign: 'center',
-              }}
-            >
-              <h2
-                id="payment-completed-title"
-                style={{
-                  fontSize: '1.4rem',
-                  fontWeight: 800,
-                  color: '#2e8b57',
-                  margin: '0 0 10px',
-                }}
-              >
-                Payment Completed
-              </h2>
-              <p
-                style={{
-                  fontSize: '0.98rem',
-                  color: '#4a372f',
-                  lineHeight: 1.6,
-                  margin: 0,
-                }}
-              >
-                Your payment has been completed! Thank you for dining with us.
-              </p>
-            </div>
-          </div>
-        )}
       </div>
     );
   }
@@ -600,7 +688,7 @@ export default function CustomerTablesidePage({ params }) {
 
       {toastText && (
         <div
-          className="toast toast--show"
+          className="toast toast--show tableside-toast"
           style={{
             position: 'fixed',
             bottom: '24px',
@@ -613,6 +701,7 @@ export default function CustomerTablesidePage({ params }) {
             fontSize: '0.95rem',
             fontWeight: 500,
             zIndex: 9999,
+            opacity: 1,
             boxShadow: '0 4px 12px rgba(0, 0, 0, 0.25)',
           }}
         >

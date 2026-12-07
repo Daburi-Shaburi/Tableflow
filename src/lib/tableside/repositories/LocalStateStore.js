@@ -170,7 +170,10 @@ export default class LocalStateStore {
     }
   }
 
-  static setDiscountDecision(tableId, { startTime = null, verified = false, pax = 0, type = null } = {}) {
+  static setDiscountDecision(
+    tableId,
+    { startTime = null, verified = false, pax = 0, type = null, beneficiaries = [] } = {}
+  ) {
     if (!tableId) return;
     const state = LocalStateStore.#read();
     if (!state.discountDecisions) state.discountDecisions = {};
@@ -179,6 +182,7 @@ export default class LocalStateStore {
       verified: Boolean(verified),
       pax: Math.max(0, Number(pax) || 0),
       type: type ? String(type).trim().toLowerCase() : null,
+      beneficiaries: Array.isArray(beneficiaries) ? beneficiaries : [],
       updatedAt: new Date().toISOString(),
     };
     LocalStateStore.#write(state);

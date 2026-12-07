@@ -162,7 +162,7 @@ function sanitizeDecimalInput(raw) {
 }
 
 export default function InventoryDashboard({ user, onLogout }) {
-  const { currentTime, firstName } = useStaffHeader(user, 'Inventory');
+  const { currentTime, firstName, roleLabel } = useStaffHeader(user, 'Inventory Staff');
   const [todayStr] = useState(() => getManilaTodayStr());
   const [activeView, setActiveView] = useState('inventory'); // 'inventory' | 'add' | 'history'
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -989,7 +989,10 @@ export default function InventoryDashboard({ user, onLogout }) {
           </div>
           <div className="topbar-user">
             <svg className="icon"><use href="#icon-user" /></svg>
-            <span>Hi, {firstName}!</span>
+            <div className="topbar-user-info">
+              <span className="topbar-user-name">Hi, {firstName}!</span>
+              <span className="topbar-user-role">{roleLabel}</span>
+            </div>
           </div>
         </div>
       </header>

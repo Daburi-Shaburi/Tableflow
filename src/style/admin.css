@@ -175,9 +175,41 @@
 /* ---------- FORM COLUMNS ---------- */
 .field--third { grid-column: span 2; }
 .field--half { grid-column: span 3; }
+.field--two-thirds { grid-column: span 4; }
+.field--full { grid-column: span 6; }
 .field--sixth { grid-column: span 1; }
 #reg-age { background-color: #f3ece4; color: var(--brand-dark); font-weight: 700; cursor: default; }
 .label-hint { font-weight: 500; font-size: 0.78rem; color: var(--muted); }
+
+/* ---------- ADDRESS PREVIEW CARD ---------- */
+.address-preview-box {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #fcf6ef;
+  border: 1.5px dashed #d8beaa;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.address-preview-label {
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--brand);
+}
+.address-preview-value {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--brand-dark);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.address-preview-value--empty {
+  font-weight: 400;
+  color: var(--muted);
+}
 
 /* ---------- REGISTER FORM: CATEGORIZED ---------- */
 .form-section + .form-section { margin-top: 28px; padding-top: 28px; border-top: 1px solid var(--line); }
@@ -201,6 +233,7 @@
   min-height: 52px; border-radius: 14px; background-color: #fbf8f4; border-color: var(--line);
 }
 #register-form .input:focus, #register-form .select:focus { background-color: #fff; }
+#register-form .select:disabled { background-color: #f3ece4; color: #7a6b63; cursor: not-allowed; opacity: 0.85; }
 #register-form .input.has-icon, #register-form .select.has-icon, #modal-password .input.has-icon, #modal-password-confirm .input.has-icon { padding-left: 48px; }
 #register-form .password-wrap .input, #modal-password .password-wrap .input { padding-right: 52px; }
 #register-form .field--invalid .input, #register-form .field--invalid .select { background-color: var(--danger-soft); }

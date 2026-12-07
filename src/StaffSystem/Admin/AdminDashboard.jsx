@@ -14,7 +14,7 @@ export default function AdminDashboard({ user, onLogout }) {
   const [activeView, setActiveView] = useState('staff'); // 'staff' | 'register'
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const { currentTime, firstName: headerFirstName } = useStaffHeader(user, 'Admin');
+  const { currentTime, firstName: headerFirstName, roleLabel } = useStaffHeader(user, 'Admin');
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -163,7 +163,10 @@ export default function AdminDashboard({ user, onLogout }) {
             <svg className="icon">
               <use href="#icon-user" />
             </svg>
-            <span>Hi, {headerFirstName}!</span>
+            <div className="topbar-user-info">
+              <span className="topbar-user-name">Hi, {headerFirstName}!</span>
+              <span className="topbar-user-role">{roleLabel}</span>
+            </div>
           </div>
         </div>
       </header>

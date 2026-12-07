@@ -697,6 +697,56 @@ body {
   color: var(--color-text-muted);
 }
 
+.bill-discount-box {
+  margin-top: 14px;
+}
+
+.bill-discount-title {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--color-text-dark);
+}
+
+.bill-discount-options {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bill-discount-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.95rem;
+  color: var(--color-text-dark);
+  cursor: pointer;
+}
+
+.bill-discount-hint {
+  margin-top: 8px;
+  color: #b45309;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.request-status {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background-color: var(--color-page);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  font-size: 0.92rem;
+}
+
+.request-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 /* =====================================================
    9. BUTTONS
    ===================================================== */
@@ -764,6 +814,9 @@ body {
 .modal {
   width: 100%;
   max-width: 580px;
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
   background-color: var(--color-panel);
   border-radius: var(--radius-medium);
   overflow: hidden;
@@ -773,11 +826,13 @@ body {
 /* Dark strip at the top of a pop-up */
 .modal-bar {
   height: 28px;
+  flex-shrink: 0;
   background-color: var(--color-dark);
 }
 
 .modal-body {
   padding: var(--space-large);
+  overflow-y: auto;
 }
 
 .modal-body--center {

@@ -441,7 +441,8 @@ export default function TablesideOrderView({
 
     return {
       orderIds,
-      itemsText: itemNames.length > 0 ? itemNames.join(', ') : 'your items',
+      itemCount: itemNames.length,
+      itemsText: itemNames.length > 0 ? itemNames.join(', ') : 'your requested item',
     };
   }, [orders, tableId, table?.current_session_id, acknowledgedCancelledIds]);
 
@@ -828,7 +829,11 @@ export default function TablesideOrderView({
                       </div>
                       <span className="cell-center">{item.quantity}</span>
                       <div>
-                        <span className="status-label">{item.order_status || 'Pending'}</span>
+                        <span className="status-label">
+                          {String(item.order_status || '').trim().toLowerCase() === 'cancelled'
+                            ? 'Out of Stock'
+                            : item.order_status || 'Pending'}
+                        </span>
                       </div>
                       <div>{formatPeso(item.price_at_order || item.price)}</div>
                       <div>{formatPeso((item.price_at_order || item.price) * item.quantity)}</div>
@@ -952,75 +957,44 @@ export default function TablesideOrderView({
                           GCash
                         </button>
                       </div>
-                      <div
-                        style={{
-                          marginTop: '15px',
-                        }}
-                      >
+                      <div className="bill-discount-box">
+                        <strong className="bill-discount-title">Discount</strong>
 
-                        <strong>
-                          Discount
-                        </strong>
-
-                        <div
-                          style={{
-                            marginTop: '10px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '8px',
-                          }}
-                        >
-
-                          <label>
+                        <div className="bill-discount-options">
+                          <label className="bill-discount-option">
                             <input
                               type="radio"
                               name="discount"
                               value=""
                               checked={discountType === ''}
-                              onChange={() =>
-                                setDiscountType('')
-                              }
+                              onChange={() => setDiscountType('')}
                             />
-
-                            {' '}
-                            None
+                            <span>None</span>
                           </label>
 
-                          <label>
+                          <label className="bill-discount-option">
                             <input
                               type="radio"
                               name="discount"
                               value="Senior"
                               checked={discountType === 'Senior'}
-                              onChange={() =>
-                                setDiscountType(
-                                  'Senior'
-                                )
-                              }
+                              onChange={() => setDiscountType('Senior')}
                             />
-
-                            {' '}
-                            Senior Citizen
+                            <span>Senior Citizen</span>
                           </label>
 
-                          <label>
+                          <label className="bill-discount-option">
                             <input
                               type="radio"
                               name="discount"
                               value="PWD"
                               checked={discountType === 'PWD'}
-                              onChange={() =>
-                                setDiscountType(
-                                  'PWD'
-                                )
-                              }
+                              onChange={() => setDiscountType('PWD')}
                             />
-
-                            {' '}
-                            PWD
+                            <span>PWD</span>
                           </label>
 
-                          <label>
+                          <label className="bill-discount-option">
                             <input
                               type="radio"
                               name="discount"
@@ -1028,32 +1002,17 @@ export default function TablesideOrderView({
                               checked={discountType === 'Both'}
                               onChange={() => setDiscountType('Both')}
                             />
-
-                            {' '}
-                            Both PWD and Senior Citizen
+                            <span>Both PWD and Senior Citizen</span>
                           </label>
-
                         </div>
 
                         {discountType && (
-
-                          <p
-                            style={{
-                              marginTop: '10px',
-                              color: '#b45309',
-                              fontSize: '0.9rem',
-                            }}
-                          >
-                            Please present your
-                            {' '}
-                            {discountType === 'Both' ? 'PWD and Senior Citizen' : discountType}
-                            {' '}
-                            ID to the cashier
-                            for verification.
+                          <p className="bill-discount-hint">
+                            Please present your{' '}
+                            {discountType === 'Both' ? 'PWD and Senior Citizen' : discountType} ID
+                            to the cashier for verification.
                           </p>
-
                         )}
-
                       </div>
                     </div>
 
@@ -1284,7 +1243,7 @@ export default function TablesideOrderView({
           </div>
         </section>
 
-        {/* ORDER CANCELLED MODAL */}
+        {/* ITEM OUT OF STOCK MODAL */}
         <section
           className="modal"
           id="modal-order-cancelled"
@@ -1296,22 +1255,39 @@ export default function TablesideOrderView({
           <div className="modal-bar" />
           <div className="modal-body modal-body--center">
             <svg className="icon icon--huge icon--alert icon--alert-over">
-              <use href="#icon-clock" />
+              <use href="#icon-info" />
             </svg>
             <h2 className="modal-title" id="order-cancelled-title">
-              Order Cancelled
+              Item Out of Stock
             </h2>
             <p className="modal-text">
-              Your order for <strong>{cancelledNotice?.itemsText || 'your items'}</strong> has been cancelled. Item has ran out of stock. Sorry for the inconvenience and thank you for understanding
+              We&apos;re very sorry!{' '}
+              <strong>{cancelledNotice?.itemsText || 'Your requested item'}</strong>{' '}
+              {cancelledNotice?.itemCount > 1
+                ? 'are currently out of stock and have been removed from your bill.'
+                : 'is currently out of stock and has been removed from your bill.'}{' '}
+              We sincerely apologize for the inconvenience — feel free to check out our menu and
+              try some of our other delicious items instead!
             </p>
             <div className="modal-buttons">
               <button
                 type="button"
-                className="button button--primary"
+                className="button button--outline"
                 id="order-cancelled-ok-button"
                 onClick={acknowledgeCancelledOrder}
               >
                 OK
+              </button>
+              <button
+                type="button"
+                className="button button--primary"
+                id="order-cancelled-menu-button"
+                onClick={() => {
+                  acknowledgeCancelledOrder();
+                  setActiveNav('menu');
+                }}
+              >
+                Browse Menu
               </button>
             </div>
           </div>

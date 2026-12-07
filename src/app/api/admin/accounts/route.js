@@ -107,10 +107,11 @@ export async function POST(request) {
     const firstName = String(body.firstName || '').trim();
     const middleName = String(body.middleName || '').trim();
     const lastName = String(body.lastName || '').trim();
-    const extensionName = String(
-      body.extensionName || ''
-    ).trim();
+    const extensionName = String(body.extensionName || '').trim();
     const birthday = String(body.birthday || '').trim();
+    const sex = String(body.sex || '').trim();
+    const nationality = String(body.nationality || '').trim();
+    const civilStatus = String(body.civilStatus || '').trim();
     const address = String(body.address || '').trim();
     const email = String(body.email || '').trim();
     const mobile = String(body.mobile || '').trim();
@@ -118,11 +119,23 @@ export async function POST(request) {
     const username = String(body.username || '').trim();
     const password = String(body.password || '');
 
-    if (!firstName || !lastName || !birthday || !mobile || !role || !username || !password) {
+    if (
+      !firstName ||
+      !lastName ||
+      !birthday ||
+      !sex ||
+      !nationality ||
+      !civilStatus ||
+      !address ||
+      !mobile ||
+      !role ||
+      !username ||
+      !password
+    ) {
       return NextResponse.json(
         {
           message:
-            'First Name, Last Name, Birthday, Mobile Number, Role, Username, and Password are required.',
+            'First Name, Last Name, Birthday, Sex, Nationality, Civil Status, Address, Mobile Number, Role, Username, and Password are required.',
         },
         { status: 400 }
       );
@@ -215,25 +228,48 @@ export async function POST(request) {
       );
     }
 
-    const profilePayload = {
+    const coreProfilePayload = {
       user_id: createdCred.user_id,
       first_name: firstName,
       middle_name: middleName || null,
       last_name: lastName,
       extension_name: extensionName || null,
       role,
+      mobile_number: normalizedMobile,
     };
 
-    if (birthday) profilePayload.birthday = birthday;
-    if (address) profilePayload.address = address;
-    if (email) profilePayload.email = email;
-    profilePayload.mobile_number = normalizedMobile;
+    if (birthday) coreProfilePayload.birthday = birthday;
+    if (address) coreProfilePayload.address = address;
+    if (email) coreProfilePayload.email = email;
 
-    const { data: createdDetail, error: detailInsertError } = await supabase
+    const fullProfilePayload = {
+      ...coreProfilePayload,
+      sex,
+      nationality,
+      civil_status: civilStatus,
+    };
+
+    let detailInsertRes = await supabase
       .from('tbl_AccountDetail')
-      .insert(profilePayload)
+      .insert(fullProfilePayload)
       .select('*')
       .single();
+
+    // Graceful fallback if sex / nationality / civil_status columns have not been migrated in Supabase yet
+    if (
+      detailInsertRes.error &&
+      (detailInsertRes.error.code === '42703' ||
+        detailInsertRes.error.code === 'PGRST204' ||
+        /sex|nationality|civil_status/i.test(String(detailInsertRes.error.message || '')))
+    ) {
+      detailInsertRes = await supabase
+        .from('tbl_AccountDetail')
+        .insert(coreProfilePayload)
+        .select('*')
+        .single();
+    }
+
+    const { data: createdDetail, error: detailInsertError } = detailInsertRes;
 
     if (detailInsertError) {
       console.error('POST /api/admin/accounts detail insert error:', detailInsertError);

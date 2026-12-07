@@ -63,7 +63,17 @@ button { font-family: inherit; touch-action: manipulation; }
 }
 .topbar-clock .icon { width: 16px; height: 16px; opacity: 0.85; }
 .topbar-user { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 600; color: #fff; }
-.topbar-user .icon { width: 18px; height: 18px; }
+.topbar-user .icon { width: 18px; height: 18px; flex-shrink: 0; }
+.topbar-user-info { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+.topbar-user-name { font-size: 0.88rem; font-weight: 700; color: #fff; white-space: nowrap; }
+.topbar-user-role {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #f3d2b3;
+  white-space: nowrap;
+}
 
 .icon-button {
   width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;

@@ -10,7 +10,7 @@ const ORDER_SELECT =
   '*, tbl_Table ( table_number ), tbl_OrderItem ( order_item_id, quantity, tbl_MenuItem ( item_name ) )';
 
 export default function WaiterDashboard({ user, onLogout }) {
-  const { currentTime, firstName } = useStaffHeader(user, 'Waiter');
+  const { currentTime, firstName, roleLabel } = useStaffHeader(user, 'Waiter');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // null | 'view-orders' | 'confirm-done' | 'remove-item' | 'confirm-logout' | 'confirm-assistance'
   const [addonOrders, setAddonOrders] = useState([]);
@@ -212,7 +212,10 @@ export default function WaiterDashboard({ user, onLogout }) {
             <svg className="icon">
               <use href="#icon-user" />
             </svg>
-            <span>Hi, {firstName}!</span>
+            <div className="topbar-user-info">
+              <span className="topbar-user-name">Hi, {firstName}!</span>
+              <span className="topbar-user-role">{roleLabel}</span>
+            </div>
           </div>
         </div>
       </header>

@@ -78,3 +78,150 @@
 }
 
 .pay-row--discount { color: #1a7f37; font-weight: 600; }
+
+.discount-panel__count-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #5a1d16;
+  margin-bottom: 6px;
+}
+
+.discount-beneficiaries {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+
+.discount-guest-card {
+  background: #fff;
+  border: 1px solid #e5cdb0;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.discount-guest-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 0.86rem;
+  color: #5a1d16;
+}
+
+.discount-type-badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #fde8c8;
+  color: #8a4b00;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.discount-type-switch {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.discount-type-pill {
+  padding: 3px 10px;
+  border: 1px solid #d9c1aa;
+  border-radius: 999px;
+  background: #fffaf5;
+  color: #6b5346;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.discount-type-pill.is-active {
+  background: #9b3d28;
+  border-color: #9b3d28;
+  color: #fff;
+}
+
+.discount-guest-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.discount-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.discount-field--full {
+  grid-column: 1 / -1;
+}
+
+.discount-field span {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #6b5346;
+}
+
+.discount-field input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #d9c9bb;
+  border-radius: 8px;
+  background: #fffdfa;
+  font: inherit;
+  font-size: 0.88rem;
+  color: #2a1f1b;
+}
+
+.discount-field input:focus {
+  outline: none;
+  border-color: #9b3d28;
+  box-shadow: 0 0 0 3px rgba(155, 61, 40, 0.12);
+}
+
+.discount-verify-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 10px;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: #4a352c;
+  cursor: pointer;
+}
+
+.discount-verify-check input {
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  accent-color: #9b3d28;
+  flex-shrink: 0;
+}
+
+.discount-panel__error {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fdeeee;
+  border: 1px solid #e5b3b0;
+  color: #a02a24;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.discount-verified-list {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  font-size: 0.83rem;
+  color: #3d2e27;
+  line-height: 1.5;
+}
+
+@media (max-width: 520px) {
+  .discount-guest-grid {
+    grid-template-columns: 1fr;
+  }
+}

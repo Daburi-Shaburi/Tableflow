@@ -194,6 +194,93 @@
 }
 .gcash-btn:disabled { opacity: 0.55; cursor: default; }
 
+@media (max-width: 600px) {
+  .gcash-screen {
+    padding: 14px;
+    align-items: flex-start;
+  }
+
+  .gcash-card {
+    padding: 20px 16px;
+    border-radius: 14px;
+    margin: auto 0;
+  }
+
+  .gcash-card__table {
+    margin-bottom: 6px;
+    font-size: 0.78rem;
+  }
+
+  .gcash-step-pill {
+    font-size: 0.74rem;
+    padding: 3px 10px;
+    margin-bottom: 10px;
+  }
+
+  .gcash-spinner {
+    width: 34px;
+    height: 34px;
+    border-width: 3px;
+    margin: 2px auto 10px;
+  }
+
+  .gcash-card h1 {
+    font-size: 1.18rem;
+    margin-bottom: 8px;
+  }
+
+  .gcash-card p {
+    font-size: 0.88rem;
+    margin-bottom: 10px;
+  }
+
+  .gcash-wait-box,
+  .gcash-breakdown {
+    padding: 12px;
+    margin: 10px 0 14px;
+  }
+
+  .gcash-wait-box strong {
+    font-size: 0.88rem;
+  }
+
+  .gcash-wait-box p {
+    font-size: 0.84rem;
+  }
+
+  .gcash-breakdown__row {
+    font-size: 0.85rem;
+  }
+
+  .gcash-breakdown__row--total {
+    font-size: 0.96rem;
+  }
+
+  .gcash-breakdown__row--total strong {
+    font-size: 1.08rem;
+  }
+
+  .gcash-steps {
+    font-size: 0.86rem;
+    margin-bottom: 12px;
+    padding-left: 18px;
+  }
+
+  .gcash-upload-label {
+    font-size: 0.84rem;
+  }
+
+  .gcash-preview {
+    max-height: 200px;
+  }
+
+  .gcash-btn {
+    padding: 12px;
+    font-size: 0.92rem;
+    border-radius: 10px;
+  }
+}
+
 /* ---------- Cashier: GCash verification panel ---------- */
 .bill-req__proof {
   display: inline-block;

@@ -2,15 +2,62 @@ import { NextResponse } from 'next/server';
 import { createServerSupabase } from '../../../../../lib/supabase/server';
 import LocalStateStore from '../../../../../lib/tableside/repositories/LocalStateStore';
 
+function sanitizeBeneficiaries(rawList, fallbackType) {
+  if (!Array.isArray(rawList)) return [];
+  const defaultType = fallbackType === 'pwd' ? 'pwd' : 'senior';
+  return rawList.map((entry) => {
+    const rawType = String(entry?.type || defaultType).trim().toLowerCase();
+    const type = rawType === 'pwd' ? 'pwd' : 'senior';
+    return {
+      type,
+      fullName: String(entry?.fullName || '').trim().slice(0, 120),
+      idNumber: String(entry?.idNumber || '').trim().slice(0, 60),
+      tin: String(entry?.tin || '').trim().slice(0, 40),
+    };
+  });
+}
+
+/**
+ * GET /api/cashier/bills/discount?tableIds=17,18
+ * Returns persisted per-table discount verification details (including verified ID entries).
+ */
+export async function GET(request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const rawIds = String(searchParams.get('tableIds') || '');
+    const tableIds = rawIds
+      .split(',')
+      .map((s) => parseInt(s.trim(), 10))
+      .filter((n) => Number.isInteger(n) && n > 0);
+
+    const decisions = {};
+    for (const id of tableIds) {
+      const dec = LocalStateStore.getDiscountDecision(id);
+      if (dec) {
+        decisions[String(id)] = dec;
+      }
+    }
+
+    return NextResponse.json({ success: true, decisions });
+  } catch (err) {
+    console.error('Error in GET /api/cashier/bills/discount:', err);
+    return NextResponse.json(
+      { message: 'Failed to load discount verification details.' },
+      { status: 500 }
+    );
+  }
+}
+
 /**
  * POST /api/cashier/bills/discount
- * Persists the cashier's manual ID verification & discounted guest count for a billing-out party.
+ * Persists the cashier's manual ID verification, discounted guest count, and verified ID records.
  * Body: {
  *   queueId?: number | null,
  *   tableIds: number[],
  *   status: 'approved' | 'rejected' | 'pending',
  *   discountPax?: number,
- *   discountType?: string | null
+ *   discountType?: string | null,
+ *   beneficiaries?: Array<{ type: 'senior' | 'pwd', fullName: string, idNumber: string, tin?: string }>
  * }
  */
 export async function POST(request) {
@@ -76,19 +123,6 @@ export async function POST(request) {
       }
     }
 
-    const requestedPax = parseInt(body.discountPax, 10);
-    const verified = status !== 'pending';
-    let safePax = 0;
-    if (status === 'approved') {
-      if (!Number.isInteger(requestedPax) || requestedPax < 0 || requestedPax > maxPax) {
-        return NextResponse.json(
-          { message: `Number of discounted customers must be between 0 and ${maxPax}.` },
-          { status: 400 }
-        );
-      }
-      safePax = requestedPax;
-    }
-
     const resolvedType =
       String(
         body.discountType ||
@@ -97,6 +131,40 @@ export async function POST(request) {
       )
         .trim()
         .toLowerCase() || null;
+
+    const requestedPax = parseInt(body.discountPax, 10);
+    const verified = status !== 'pending';
+    let safePax = 0;
+    let beneficiaries = [];
+
+    if (status === 'approved') {
+      if (!Number.isInteger(requestedPax) || requestedPax < 1 || requestedPax > maxPax) {
+        return NextResponse.json(
+          { message: `Number of discounted customers must be between 1 and ${maxPax}.` },
+          { status: 400 }
+        );
+      }
+      safePax = requestedPax;
+      beneficiaries = sanitizeBeneficiaries(body.beneficiaries, resolvedType);
+
+      if (beneficiaries.length !== safePax) {
+        return NextResponse.json(
+          { message: `Please enter ID verification details for all ${safePax} discounted customer(s).` },
+          { status: 400 }
+        );
+      }
+
+      for (let i = 0; i < beneficiaries.length; i++) {
+        if (!beneficiaries[i].fullName || !beneficiaries[i].idNumber) {
+          return NextResponse.json(
+            {
+              message: `Full name and OSCA/PWD ID number are required for Discounted Customer #${i + 1}.`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+    }
 
     if (resolvedQueueId) {
       const { error: queueUpdateErr } = await supabase
@@ -124,6 +192,7 @@ export async function POST(request) {
           verified: true,
           pax: safePax,
           type: resolvedType,
+          beneficiaries,
         });
       } else {
         LocalStateStore.clearDiscountDecision(t.table_id);
@@ -144,6 +213,7 @@ export async function POST(request) {
       tableIds: resolvedTableIds,
       discountVerified: verified,
       discountPax: safePax,
+      beneficiaries,
       status: !verified ? 'pending' : safePax > 0 ? 'approved' : 'rejected',
     });
   } catch (err) {

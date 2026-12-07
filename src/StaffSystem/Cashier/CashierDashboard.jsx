@@ -90,21 +90,106 @@ function AddonRows({ items, total }) {
   return null;
 }
 
+function makeBlankBeneficiary(request) {
+  return {
+    type: request === 'pwd' ? 'pwd' : 'senior',
+    fullName: '',
+    idNumber: '',
+    tin: '',
+  };
+}
+
 function DiscountPanel({
   request,
   maxPax,
   grossTotal = 0,
   isGcash = false,
   decision,
+  initialDraft = null,
   busy = false,
   onApprove,
   onReject,
   onUndo,
 }) {
-  const [pax, setPax] = useState(() => (decision?.pax > 0 ? decision.pax : 1));
+  const initialPax = Math.min(
+    Math.max(1, Number(initialDraft?.pax || decision?.pax || 1)),
+    maxPax
+  );
+  const [pax, setPax] = useState(initialPax);
+  const [entries, setEntries] = useState(() => {
+    const seed = initialDraft?.beneficiaries || decision?.beneficiaries || [];
+    return Array.from({ length: initialPax }, (_, idx) => ({
+      ...makeBlankBeneficiary(request),
+      ...(seed[idx] || {}),
+    }));
+  });
+  const [idChecked, setIdChecked] = useState(Boolean(initialDraft?.beneficiaries?.length));
+  const [formError, setFormError] = useState('');
+
   const safePax = Math.min(Math.max(1, Number(pax) || 1), maxPax);
   const previewDiscount = computeDiscount(safePax);
   const previewTotal = Math.max(0, Math.round((grossTotal - previewDiscount) * 100) / 100);
+  const allowTypeChoice = request === 'both';
+
+  // Keep entry list length synced with safePax while preserving previously entered values
+  const activeEntries = Array.from({ length: safePax }, (_, idx) =>
+    entries[idx] || makeBlankBeneficiary(request)
+  );
+
+  function updatePax(nextRaw) {
+    const num = Number(nextRaw);
+    setPax(nextRaw);
+    if (Number.isFinite(num) && num >= 1) {
+      const clamped = Math.min(Math.max(1, Math.floor(num)), maxPax);
+      setEntries((prev) =>
+        Array.from({ length: clamped }, (_, idx) => prev[idx] || makeBlankBeneficiary(request))
+      );
+    }
+    if (formError) setFormError('');
+  }
+
+  function updateEntry(index, field, value) {
+    setEntries((prev) => {
+      const next = Array.from(
+        { length: Math.max(safePax, prev.length) },
+        (_, idx) => prev[idx] || makeBlankBeneficiary(request)
+      );
+      next[index] = { ...next[index], [field]: value };
+      return next;
+    });
+    if (formError) setFormError('');
+  }
+
+  function handleSubmit() {
+    const cleaned = activeEntries.map((entry) => ({
+      type: allowTypeChoice ? (entry.type === 'pwd' ? 'pwd' : 'senior') : request === 'pwd' ? 'pwd' : 'senior',
+      fullName: String(entry.fullName || '').trim(),
+      idNumber: String(entry.idNumber || '').trim(),
+      tin: String(entry.tin || '').trim(),
+    }));
+
+    for (let i = 0; i < cleaned.length; i++) {
+      if (!cleaned[i].fullName) {
+        setFormError(`Please enter the full name (as shown on ID) for Discounted Customer #${i + 1}.`);
+        return;
+      }
+      if (!cleaned[i].idNumber) {
+        const idLabel = cleaned[i].type === 'pwd' ? 'PWD ID number' : 'OSCA ID number';
+        setFormError(`Please enter the ${idLabel} for Discounted Customer #${i + 1}.`);
+        return;
+      }
+    }
+
+    if (!idChecked) {
+      setFormError('Please confirm that you have physically inspected the valid ID(s).');
+      return;
+    }
+
+    setFormError('');
+    onApprove(safePax, cleaned);
+  }
+
+  const verifiedList = decision?.beneficiaries || [];
 
   return (
     <div className={`discount-panel ${decision ? `discount-panel--${decision.status}` : ''}`}>
@@ -113,22 +198,24 @@ function DiscountPanel({
           {isGcash ? 'Step 1 · ' : ''}
           ID Verification: {DISCOUNT_LABELS[request] || request}
         </strong>
-        <span>20% per eligible person ({formatPeso(discountPerPerson())} each)</span>
+        <span>20% per eligible customer ({formatPeso(discountPerPerson())} each)</span>
       </div>
 
       {!decision && (
         <>
           <p className="discount-panel__hint">
-            Manually verify each customer&apos;s valid ID first. Enter the number of discounted
-            customers (1 to {maxPax}), then send the updated bill to the customer&apos;s screen.
+            Inspect each eligible guest&apos;s valid government-issued ID, set the number of
+            discounted customers (1 to {maxPax}), and enter their ID details below.
           </p>
+
+          <div className="discount-panel__count-label">Number of discounted customers</div>
           <div className="discount-panel__controls">
             <button
               type="button"
               className="discount-step"
               aria-label="Fewer people"
-              disabled={busy}
-              onClick={() => setPax(Math.max(1, safePax - 1))}
+              disabled={busy || safePax <= 1}
+              onClick={() => updatePax(Math.max(1, safePax - 1))}
             >
               −
             </button>
@@ -138,15 +225,15 @@ function DiscountPanel({
               max={maxPax}
               value={pax}
               disabled={busy}
-              onChange={(e) => setPax(e.target.value)}
+              onChange={(e) => updatePax(e.target.value)}
               aria-label="Discounted customers"
             />
             <button
               type="button"
               className="discount-step"
               aria-label="More people"
-              disabled={busy}
-              onClick={() => setPax(Math.min(maxPax, safePax + 1))}
+              disabled={busy || safePax >= maxPax}
+              onClick={() => updatePax(Math.min(maxPax, safePax + 1))}
             >
               +
             </button>
@@ -155,6 +242,112 @@ function DiscountPanel({
               {grossTotal > 0 ? ` · New bill ${formatPeso(previewTotal)}` : ''}
             </span>
           </div>
+
+          <div className="discount-beneficiaries">
+            {activeEntries.map((entry, idx) => {
+              const entryType = allowTypeChoice
+                ? entry.type === 'pwd'
+                  ? 'pwd'
+                  : 'senior'
+                : request === 'pwd'
+                  ? 'pwd'
+                  : 'senior';
+              const idFieldLabel = entryType === 'pwd' ? 'PWD ID No.' : 'OSCA ID No.';
+
+              return (
+                <div className="discount-guest-card" key={idx}>
+                  <div className="discount-guest-card__head">
+                    <strong>Discounted Customer #{idx + 1}</strong>
+                    {allowTypeChoice ? (
+                      <div className="discount-type-switch" role="group" aria-label={`Customer ${idx + 1} ID type`}>
+                        <button
+                          type="button"
+                          className={`discount-type-pill ${entryType === 'senior' ? 'is-active' : ''}`}
+                          disabled={busy}
+                          onClick={() => updateEntry(idx, 'type', 'senior')}
+                        >
+                          Senior Citizen
+                        </button>
+                        <button
+                          type="button"
+                          className={`discount-type-pill ${entryType === 'pwd' ? 'is-active' : ''}`}
+                          disabled={busy}
+                          onClick={() => updateEntry(idx, 'type', 'pwd')}
+                        >
+                          PWD
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="discount-type-badge">
+                        {entryType === 'pwd' ? 'PWD' : 'Senior Citizen'}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="discount-guest-grid">
+                    <label className="discount-field discount-field--full">
+                      <span>Full Name (as shown on ID) *</span>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        placeholder="e.g., Juan Dela Cruz"
+                        value={entry.fullName}
+                        disabled={busy}
+                        onChange={(e) => updateEntry(idx, 'fullName', e.target.value)}
+                      />
+                    </label>
+
+                    <label className="discount-field">
+                      <span>{idFieldLabel} *</span>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        placeholder={entryType === 'pwd' ? 'e.g., PWD-2026-0012' : 'e.g., OSCA-123456'}
+                        value={entry.idNumber}
+                        disabled={busy}
+                        onChange={(e) => updateEntry(idx, 'idNumber', e.target.value)}
+                      />
+                    </label>
+
+                    <label className="discount-field">
+                      <span>TIN (optional)</span>
+                      <input
+                        type="text"
+                        maxLength={40}
+                        placeholder="e.g., 123-456-789"
+                        value={entry.tin}
+                        disabled={busy}
+                        onChange={(e) => updateEntry(idx, 'tin', e.target.value)}
+                      />
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <label className="discount-verify-check">
+            <input
+              type="checkbox"
+              checked={idChecked}
+              disabled={busy}
+              onChange={(e) => {
+                setIdChecked(e.target.checked);
+                if (formError) setFormError('');
+              }}
+            />
+            <span>
+              I have physically inspected the valid government-issued ID(s) and verified each
+              discounted customer&apos;s identity.
+            </span>
+          </label>
+
+          {formError && (
+            <p className="discount-panel__error" role="alert">
+              {formError}
+            </p>
+          )}
+
           <div className="discount-panel__actions">
             <button type="button" className="btn secondary" disabled={busy} onClick={onReject}>
               {busy ? 'Saving…' : 'Reject (No Valid ID)'}
@@ -163,7 +356,7 @@ function DiscountPanel({
               type="button"
               className="btn primary"
               disabled={busy}
-              onClick={() => onApprove(safePax)}
+              onClick={handleSubmit}
             >
               {busy ? 'Updating…' : isGcash ? 'Apply & Update Customer Bill' : 'Approve discount'}
             </button>
@@ -172,14 +365,27 @@ function DiscountPanel({
       )}
 
       {decision?.status === 'approved' && (
-        <p className="discount-panel__result">
-          Verified for {decision.pax} {decision.pax === 1 ? 'customer' : 'customers'} · −
-          {formatPeso(computeDiscount(decision.pax))}
-          {isGcash ? ' · Customer screen updated.' : ''}{' '}
-          <button type="button" className="discount-link" disabled={busy} onClick={onUndo}>
-            Change
-          </button>
-        </p>
+        <>
+          <p className="discount-panel__result">
+            Verified for {decision.pax} {decision.pax === 1 ? 'customer' : 'customers'} · −
+            {formatPeso(computeDiscount(decision.pax))}
+            {isGcash ? ' · Customer screen updated.' : ''}{' '}
+            <button type="button" className="discount-link" disabled={busy} onClick={onUndo}>
+              Change
+            </button>
+          </p>
+          {verifiedList.length > 0 && (
+            <ul className="discount-verified-list">
+              {verifiedList.map((b, i) => (
+                <li key={i}>
+                  <strong>#{i + 1} {b.fullName}</strong> ·{' '}
+                  {b.type === 'pwd' ? 'PWD' : 'Senior Citizen'} · ID: {b.idNumber}
+                  {b.tin ? ` · TIN: ${b.tin}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
 
       {decision?.status === 'rejected' && (
@@ -272,81 +478,220 @@ function GcashPanel({ bill, amountDue, waitingForDiscount = false, busy, onRevie
   );
 }
 
-function ReceiptContent({ receipt, paper = 80 }) {
+const RECEIPT_PAPER_MM = 58;
+
+function ReceiptContent({ receipt }) {
   if (!receipt) return null;
   const baseTotal = receipt.baseTotal ?? receipt.pax * PRICE_PER_PAX;
   const items = receipt.addonItems || [];
+  const hasDiscount =
+    receipt.discount?.status === 'approved' && Number(receipt.discount.amount) > 0;
+  const discountedCount = hasDiscount ? Math.max(0, Number(receipt.discount.pax) || 0) : 0;
+  const discountBeneficiaries = hasDiscount
+    ? Array.from({ length: discountedCount }, (_, idx) => {
+        const entry = receipt.discount.beneficiaries?.[idx];
+        return {
+          type:
+            entry?.type === 'pwd'
+              ? 'pwd'
+              : entry?.type === 'senior'
+                ? 'senior'
+                : receipt.discount.requested === 'pwd'
+                  ? 'pwd'
+                  : 'senior',
+          fullName: String(entry?.fullName || '').trim(),
+          idNumber: String(entry?.idNumber || '').trim(),
+          tin: String(entry?.tin || '').trim(),
+        };
+      })
+    : [];
+  const paidDate = new Date(receipt.paidAt);
+  const dateStr = paidDate.toLocaleDateString([], { dateStyle: 'medium' });
+  const timeStr = paidDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const itemCount =
+    (Number(receipt.pax) || 0) +
+    items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
 
   return (
-    <div className={`thermal thermal--${paper}`}>
-      <div className="th-center th-big">UNLTD 199</div>
-      <div className="th-center">Samgyupsal Korean Grill House</div>
-      <div className="th-center th-bold">OFFICIAL RECEIPT</div>
-      {receipt.transactionId ? (
-        <div className="th-center">#{receipt.transactionId}</div>
-      ) : null}
-
-      <div className="th-hr" />
-      <div className="th-row"><span>{tableLabel(receipt)}</span><span>{receipt.queueNumber || '-'}</span></div>
-      {receipt.customerName ? (
-        <div className="th-row"><span>Name</span><span>{receipt.customerName}</span></div>
-      ) : null}
-      <div className="th-row"><span>Guests</span><span>{receipt.pax}</span></div>
-
-      <div className="th-hr" />
-      <div className="th-row">
-        <span>{receipt.pax} x {formatPeso(PRICE_PER_PAX)}</span>
-        <span>{formatPeso(baseTotal)}</span>
+    <div className="thermal thermal--58">
+      <div className="rcp-head">
+        <div className="rcp-brand">UNLTD 199</div>
+        <div className="rcp-sub">Samgyupsal Korean Grill House</div>
+        <div className="rcp-doc">OFFICIAL RECEIPT</div>
+        {receipt.transactionId ? (
+          <div className="rcp-tx">OR #{String(receipt.transactionId).padStart(5, '0')}</div>
+        ) : null}
       </div>
-      {items.length > 0
-        ? items.map((it) => (
-            <div className="th-row" key={it.key}>
-              <span>{it.quantity} x {it.name}</span>
-              <span>{formatPeso(it.subtotal)}</span>
-            </div>
-          ))
-        : Number(receipt.addonsTotal) > 0 && (
-            <div className="th-row">
-              <span>Orders &amp; Add-ons</span>
-              <span>{formatPeso(receipt.addonsTotal)}</span>
-            </div>
-          )}
 
-      {receipt.discount?.status === 'approved' && Number(receipt.discount.amount) > 0 && (
-        <>
-          <div className="th-hr" />
-          <div className="th-row"><span>Subtotal</span><span>{formatPeso(receipt.grossTotal)}</span></div>
-          <div className="th-row">
+      <div className="rcp-hr rcp-hr--double" />
+
+      <div className="rcp-meta">
+        <div className="rcp-row">
+          <span>Date</span>
+          <span>{dateStr}</span>
+        </div>
+        <div className="rcp-row">
+          <span>Time</span>
+          <span>{timeStr}</span>
+        </div>
+        <div className="rcp-row">
+          <span>Table</span>
+          <span>
+            {tableLabel(receipt)}
+            {receipt.queueNumber ? ` (${receipt.queueNumber})` : ''}
+          </span>
+        </div>
+        {receipt.customerName ? (
+          <div className="rcp-row">
+            <span>Guest</span>
+            <span>{receipt.customerName}</span>
+          </div>
+        ) : null}
+        <div className="rcp-row">
+          <span>Party</span>
+          <span>{receipt.pax} pax</span>
+        </div>
+        {receipt.cashierName ? (
+          <div className="rcp-row">
+            <span>Cashier</span>
+            <span>{receipt.cashierName}</span>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="rcp-hr" />
+
+      <div className="rcp-row rcp-col-head">
+        <span>ITEM</span>
+        <span>AMOUNT</span>
+      </div>
+      <div className="rcp-hr rcp-hr--light" />
+
+      <div className="rcp-items">
+        <div className="rcp-item">
+          <div className="rcp-row">
+            <span className="rcp-bold">Unli 199 Grill</span>
+            <span className="rcp-bold">{formatPeso(baseTotal)}</span>
+          </div>
+          <div className="rcp-item-sub">
+            {receipt.pax} pax × {formatPeso(PRICE_PER_PAX)}
+          </div>
+        </div>
+
+        {items.length > 0
+          ? items.map((it) => (
+              <div className="rcp-item" key={it.key}>
+                <div className="rcp-row">
+                  <span>{it.name}</span>
+                  <span>{formatPeso(it.subtotal)}</span>
+                </div>
+                <div className="rcp-item-sub">
+                  {it.quantity} × {formatPeso(it.unitPrice ?? it.subtotal / Math.max(1, it.quantity))}
+                </div>
+              </div>
+            ))
+          : Number(receipt.addonsTotal) > 0 && (
+              <div className="rcp-item">
+                <div className="rcp-row">
+                  <span>Orders &amp; Add-ons</span>
+                  <span>{formatPeso(receipt.addonsTotal)}</span>
+                </div>
+              </div>
+            )}
+      </div>
+
+      <div className="rcp-hr" />
+
+      <div className="rcp-summary">
+        <div className="rcp-row">
+          <span>Subtotal ({itemCount} {itemCount === 1 ? 'item' : 'items'})</span>
+          <span>{formatPeso(receipt.grossTotal ?? receipt.total)}</span>
+        </div>
+
+        {hasDiscount && (
+          <div className="rcp-row rcp-discount">
             <span>
-              {DISCOUNT_LABELS[receipt.discount.requested] || 'Discount'} 20% x {receipt.discount.pax}
+              {DISCOUNT_LABELS[receipt.discount.requested] || 'Discount'} ({receipt.discount.pax}×20%)
             </span>
             <span>-{formatPeso(receipt.discount.amount)}</span>
+          </div>
+        )}
+      </div>
+
+      <div className="rcp-hr rcp-hr--double" />
+
+      <div className="rcp-row rcp-total">
+        <span>TOTAL</span>
+        <span>{formatPeso(receipt.total)}</span>
+      </div>
+
+      <div className="rcp-pay">
+        <div className="rcp-row">
+          <span>Payment</span>
+          <span className="rcp-bold">{receipt.paymentMethod}</span>
+        </div>
+        <div className="rcp-row">
+          <span>Status</span>
+          <span className="rcp-bold">PAID</span>
+        </div>
+      </div>
+
+      {hasDiscount && discountBeneficiaries.length > 0 && (
+        <>
+          <div className="rcp-hr" />
+          <div className="rcp-disc-section">
+            <div className="rcp-disc-heading">SC / PWD DISCOUNT DETAILS</div>
+            {discountBeneficiaries.map((guest, idx) => (
+              <div className="rcp-sig-block" key={idx}>
+                <div className="rcp-sig-title">
+                  #{idx + 1} · {guest.type === 'pwd' ? 'PWD' : 'SENIOR CITIZEN'}
+                </div>
+                <div className="rcp-row">
+                  <span>{guest.type === 'pwd' ? 'PWD ID' : 'OSCA ID'}</span>
+                  <span className="rcp-bold">{guest.idNumber || '____________'}</span>
+                </div>
+                {guest.tin ? (
+                  <div className="rcp-row">
+                    <span>TIN</span>
+                    <span>{guest.tin}</span>
+                  </div>
+                ) : null}
+                <div className="rcp-sig-field">
+                  <span className="rcp-sig-label">Name:</span>
+                  <span className="rcp-sig-line rcp-sig-line--filled">
+                    {guest.fullName || '\u00A0'}
+                  </span>
+                </div>
+                <div className="rcp-sig-pad">
+                  <div className="rcp-sig-rule" />
+                  <div className="rcp-sig-caption">
+                    Customer #{idx + 1} Signature
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
         </>
       )}
 
-      <div className="th-hr" />
-      <div className="th-row th-bold th-big"><span>TOTAL</span><span>{formatPeso(receipt.total)}</span></div>
-      <div className="th-row"><span>Payment</span><span>{receipt.paymentMethod}</span></div>
+      <div className="rcp-hr" />
 
-      <div className="th-hr" />
-      <div className="th-center">
-        {new Date(receipt.paidAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+      <div className="rcp-foot">
+        <div className="rcp-bold">Thank you for dining with us!</div>
+        <div>Please come again.</div>
       </div>
-      <div className="th-center">Thank you for dining with us!</div>
     </div>
   );
 }
 
 export default function CashierDashboard({ user, onLogout, staffId = null }) {
-  const { currentTime, firstName } = useStaffHeader(user, 'Cashier');
+  const { currentTime, firstName, roleLabel } = useStaffHeader(user, 'Cashier');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [view, setView] = useState('bills'); // 'bills' | 'history'
   const [activeModal, setActiveModal] = useState(null); // null | 'pay' | 'receipt' | 'confirm'
   const [selectedKey, setSelectedKey] = useState(null);
   const [receipt, setReceipt] = useState(null);
   const [isPaying, setIsPaying] = useState(false);
-  const [paperMm, setPaperMm] = useState(80); // 80 or 58 (your printer's paper width)
   const [mounted, setMounted] = useState(false);
 useEffect(() => setMounted(true), []);
 
@@ -363,6 +708,7 @@ useEffect(() => setMounted(true), []);
 
   // Fallback local decision cache only for bills without a queueId; queued bills persist in DB
   const [localDecisions, setLocalDecisions] = useState({});
+  const [discountDrafts, setDiscountDrafts] = useState({});
   const [discountBusy, setDiscountBusy] = useState(false);
   const [proofBusy, setProofBusy] = useState(false);
   const [toasts, setToasts] = useState([]);
@@ -433,12 +779,29 @@ useEffect(() => setMounted(true), []);
     setProofBusy(false);
   }
 
-  async function applyDiscountDecision(status, pax = 0) {
+  async function applyDiscountDecision(status, pax = 0, beneficiaries = []) {
     if (!selectedBill || discountBusy) return;
+    if (status === 'pending' && decisionKey && decision) {
+      setDiscountDrafts((prev) => ({
+        ...prev,
+        [decisionKey]: {
+          pax: decision.pax || 1,
+          beneficiaries: decision.beneficiaries || [],
+        },
+      }));
+    }
     setDiscountBusy(true);
-    const result = await saveDiscountDecision(selectedBill, { status, pax });
+    const result = await saveDiscountDecision(selectedBill, { status, pax, beneficiaries });
     setDiscountBusy(false);
     if (!result) return;
+
+    if (decisionKey && status !== 'pending') {
+      setDiscountDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[decisionKey];
+        return copy;
+      });
+    }
 
     if (!selectedBill.queueId && decisionKey) {
       if (status === 'pending') {
@@ -450,7 +813,11 @@ useEffect(() => setMounted(true), []);
       } else {
         setLocalDecisions((prev) => ({
           ...prev,
-          [decisionKey]: { status: result.status, pax: result.discountPax },
+          [decisionKey]: {
+            status: result.status,
+            pax: result.discountPax,
+            beneficiaries: result.beneficiaries || beneficiaries,
+          },
         }));
       }
     }
@@ -485,7 +852,7 @@ function closeAll() {
   setReceipt(null);
 }
 
-  // Sizes the printed page to the receipt itself (width = paper, height = receipt length)
+  // Sizes the printed page to the 58mm thermal receipt itself (width = 58mm, height = receipt length)
   function handlePrint() {
     const el = document.querySelector('#receiptBody .thermal');
     const px = el ? el.getBoundingClientRect().height : 0;
@@ -496,7 +863,7 @@ function closeAll() {
       tag.id = 'print-page-size';
       document.head.appendChild(tag);
     }
-    tag.textContent = `@media print { @page { size: ${paperMm}mm ${heightMm}mm; margin: 0; } }`;
+    tag.textContent = `@media print { @page { size: ${RECEIPT_PAPER_MM}mm ${heightMm}mm; margin: 0; } }`;
     window.print();
   }
 
@@ -512,6 +879,8 @@ function closeAll() {
           status: decision?.status === 'approved' ? 'approved' : 'rejected',
           pax: decision?.status === 'approved' ? decision.pax : 0,
           amount: discountAmount,
+          beneficiaries:
+            decision?.status === 'approved' ? decision.beneficiaries || [] : [],
         }
       : null;
     const transactionId = await completeBilling(billToPay, {
@@ -526,6 +895,7 @@ function closeAll() {
       ...billToPay,
       transactionId,
       paymentMethod,
+      cashierName: firstName,
       paidAt: Date.now(),
       discount,
       grossTotal: billToPay.total,
@@ -558,7 +928,10 @@ function closeAll() {
           </div>
           <div className="user-chip">
             <CashierIcon name="user" />
-            <span id="userName">Hi, {firstName}!</span>
+            <div className="user-chip-info">
+              <span id="userName">Hi, {firstName}!</span>
+              <span className="user-chip-role">{roleLabel}</span>
+            </div>
           </div>
         </div>
       </header>
@@ -801,10 +1174,13 @@ function closeAll() {
                     grossTotal={selectedBill.total}
                     isGcash={selectedBill.paymentMethod === 'GCash'}
                     decision={decision}
+                    initialDraft={decisionKey ? discountDrafts[decisionKey] ?? null : null}
                     busy={discountBusy}
-                    onApprove={(pax) => applyDiscountDecision('approved', pax)}
-                    onReject={() => applyDiscountDecision('rejected', 0)}
-                    onUndo={() => applyDiscountDecision('pending', 0)}
+                    onApprove={(pax, beneficiaries) =>
+                      applyDiscountDecision('approved', pax, beneficiaries)
+                    }
+                    onReject={() => applyDiscountDecision('rejected', 0, [])}
+                    onUndo={() => applyDiscountDecision('pending', 0, [])}
                   />
                 )}
                 {selectedBill.paymentMethod === 'GCash' && (
@@ -856,19 +1232,7 @@ function closeAll() {
             </button>
           </div>
           <div className="modal-body receipt-wrap" id="receiptBody">
-            <div className="paper-toggle" role="group" aria-label="Paper size">
-              {[80, 58].map((mm) => (
-                <button
-                  key={mm}
-                  type="button"
-                  className={`paper-toggle__btn ${paperMm === mm ? 'is-active' : ''}`}
-                  onClick={() => setPaperMm(mm)}
-                >
-                  {mm}mm
-                </button>
-              ))}
-            </div>
-            <ReceiptContent receipt={receipt} paper={paperMm} />
+            <ReceiptContent receipt={receipt} />
           </div>
           <div className="modal-foot">
             <button
@@ -934,11 +1298,11 @@ function closeAll() {
           </div>
         ))}
       </div>
-      {/* Print copy: rendered straight under <body> and sized to the thermal paper */}
+      {/* Print copy: rendered straight under <body> and sized to 58mm thermal paper */}
       {mounted &&
         createPortal(
           <div id="printArea" aria-hidden="true">
-            <ReceiptContent receipt={receipt} paper={paperMm} />
+            <ReceiptContent receipt={receipt} />
           </div>,
           document.body
         )}

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { getManilaTodayStr } from '../../../lib/manilaDate';
-import { formatFullDay, shiftManilaDate } from '../../../lib/ownerAnalytics';
+import { shiftManilaDate } from '../../../lib/ownerAnalytics';
 
 function formatPeso(amount) {
   return `₱${Number(amount || 0).toLocaleString('en-PH', {
@@ -148,9 +148,6 @@ export default function SalesReportView({ isVisible }) {
 
   const summary = report?.summary;
   const breakdown = report?.breakdown || [];
-  const metaLabel = report
-    ? `${formatFullDay(report.from)} – ${formatFullDay(report.to)}`
-    : '-';
 
   return (
     <div id="view-report" hidden={!isVisible}>
@@ -235,7 +232,6 @@ export default function SalesReportView({ isVisible }) {
         <div className="report-head">
           <div>
             <h3 className="report-title" id="rep-title">Sales Report</h3>
-            <p className="report-meta" id="rep-meta">{metaLabel}</p>
           </div>
           <div className="report-actions">
             <button
@@ -366,7 +362,7 @@ export default function SalesReportView({ isVisible }) {
               <svg className="icon"><use href="#icon-info" /></svg>
               <span id="rep-note">
                 {report
-                  ? `Showing ${breakdown.length} ${breakdown.length === 1 ? 'day' : 'days'} (${metaLabel}). Items Sold includes Unli 199 pax and add-on items.`
+                  ? `Showing ${breakdown.length} ${breakdown.length === 1 ? 'day' : 'days'}. Items Sold includes Unli 199 pax and add-on items.`
                   : 'Select a date range and click Generate Report.'}
               </span>
             </span>

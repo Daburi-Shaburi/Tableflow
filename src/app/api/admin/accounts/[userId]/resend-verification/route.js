@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { createServerSupabase } from '../../../../../lib/supabase/server';
-import { createTableManagementContext, TableAccessError } from '../../../../../lib/tableside';
-import { normalizePhMobile, sendSupabasePhoneOtp } from '../../../../../lib/staffVerification';
+import { createServerSupabase } from '../../../../../../lib/supabase/server';
+import { createTableManagementContext, TableAccessError } from '../../../../../../lib/tableside';
+import { normalizePhMobile, sendSupabasePhoneOtp } from '../../../../../../lib/staffVerification';
 
 /**
  * POST /api/admin/accounts/[userId]/resend-verification

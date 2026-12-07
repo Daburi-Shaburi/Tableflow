@@ -92,7 +92,17 @@ button { font-family: inherit; color: inherit; cursor: pointer; touch-action: ma
 }
 .clock-pill .ic { width: 16px; height: 16px; opacity: 0.85; }
 .user-chip { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 600; color: #fff; }
-.user-chip .ic { width: 18px; height: 18px; }
+.user-chip .ic { width: 18px; height: 18px; flex-shrink: 0; }
+.user-chip-info { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+.user-chip-info #userName { font-size: 0.88rem; font-weight: 700; color: #fff; white-space: nowrap; }
+.user-chip-role {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #f3d2b3;
+  white-space: nowrap;
+}
 
 /* ---------- SIDEBAR DRAWER (same as Front Desk) ---------- */
 .drawer-overlay { position: fixed; inset: 0; z-index: 40; background: rgba(42, 31, 27, 0.5); backdrop-filter: blur(2px); }
@@ -484,7 +494,17 @@ button { font-family: inherit; color: inherit; cursor: pointer; touch-action: ma
 }
 .clock-pill .ic { width: 16px; height: 16px; opacity: 0.85; }
 .user-chip { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 600; color: #fff; }
-.user-chip .ic { width: 18px; height: 18px; }
+.user-chip .ic { width: 18px; height: 18px; flex-shrink: 0; }
+.user-chip-info { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+.user-chip-info #userName { font-size: 0.88rem; font-weight: 700; color: #fff; white-space: nowrap; }
+.user-chip-role {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #f3d2b3;
+  white-space: nowrap;
+}
 
 /* ---------- SIDEBAR DRAWER (same as Front Desk) ---------- */
 .drawer-overlay { position: fixed; inset: 0; z-index: 40; background: rgba(42, 31, 27, 0.5); backdrop-filter: blur(2px); }
@@ -877,54 +897,264 @@ button { font-family: inherit; color: inherit; cursor: pointer; touch-action: ma
     padding: 16px;
   }
 }
-/* ---------- THERMAL RECEIPT (preview + print) ---------- */
+/* ---------- THERMAL RECEIPT (58mm preview + print) ---------- */
 .receipt-wrap {
-  background: #d9d2cb;
-  padding: 20px;
+  background: #e6ddd5;
+  padding: 22px 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
 }
-
-.paper-toggle { display: flex; gap: 6px; }
-.paper-toggle__btn {
-  padding: 6px 14px;
-  border: 1px solid #9b3d28;
-  border-radius: 999px;
-  background: #fff;
-  color: #9b3d28;
-  font-weight: 600;
-  cursor: pointer;
-}
-.paper-toggle__btn.is-active { background: #9b3d28; color: #fff; }
 
 .thermal {
+  position: relative;
   box-sizing: border-box;
   background: #fff;
   color: #000;
+  text-align: left;
   font-family: "Courier New", Courier, monospace;
-  font-size: 12px;
-  line-height: 1.35;
-  box-shadow: 0 6px 18px rgba(60, 20, 10, 0.2);
+  line-height: 1.38;
+  box-shadow: 0 8px 22px rgba(60, 20, 10, 0.22);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
-.thermal--80 { width: 80mm; padding: 5mm 4mm; }
-.thermal--58 { width: 58mm; padding: 4mm 3mm; font-size: 11px; }
 
-.th-center { text-align: center; }
-.th-bold { font-weight: 700; }
-.th-big { font-size: 1.2em; font-weight: 700; }
-.th-row { display: flex; justify-content: space-between; gap: 8px; }
-.th-row span:first-child { flex: 1; overflow-wrap: anywhere; }
-.th-row span:last-child { text-align: right; white-space: nowrap; }
-.th-hr { border-top: 1px dashed #000; margin: 6px 0; }
+.thermal--58 {
+  width: 58mm;
+  padding: 4.5mm 3.2mm 5mm;
+  font-size: 10.5px;
+}
+
+.thermal::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -5px;
+  height: 6px;
+  background:
+    linear-gradient(-45deg, transparent 33.33%, #fff 33.33%, #fff 66.66%, transparent 66.66%),
+    linear-gradient(45deg, transparent 33.33%, #fff 33.33%, #fff 66.66%, transparent 66.66%);
+  background-size: 8px 12px;
+  background-position: 0 -6px;
+}
+
+.rcp-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+.rcp-brand {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+}
+
+.rcp-sub {
+  font-size: 9.5px;
+  margin-top: 2px;
+}
+
+.rcp-doc {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 1.5px 7px;
+  border: 1px solid #000;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.rcp-tx {
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.rcp-bold { font-weight: 700; }
+
+.rcp-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+}
+.rcp-row span:first-child {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.rcp-row span:last-child {
+  flex-shrink: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.rcp-hr {
+  border-top: 1px dashed #000;
+  margin: 6px 0;
+}
+.rcp-hr--double {
+  border-top: 3px double #000;
+}
+.rcp-hr--light {
+  border-top: 1px dotted #444;
+  margin: 4px 0 5px;
+}
+
+.rcp-meta,
+.rcp-summary,
+.rcp-pay {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rcp-col-head {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.rcp-items {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rcp-item {
+  text-align: left;
+}
+
+.rcp-item-sub {
+  font-size: 9.5px;
+  color: #333;
+  text-align: left;
+  padding-left: 6px;
+}
+
+.rcp-discount {
+  font-weight: 700;
+}
+
+.rcp-total {
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  margin: 2px 0 6px;
+}
+
+.rcp-foot {
+  text-align: center;
+  margin-top: 2px;
+  line-height: 1.45;
+  font-size: 10px;
+}
+
+.rcp-disc-section {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rcp-disc-heading {
+  text-align: center;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  margin-bottom: 2px;
+}
+
+.rcp-sig-block {
+  text-align: left;
+  padding-top: 4px;
+  border-top: 1px dotted #555;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rcp-sig-block:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.rcp-sig-title {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  margin-bottom: 1px;
+}
+
+.rcp-sig-field {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.rcp-sig-label {
+  flex-shrink: 0;
+  font-size: 9.5px;
+}
+
+.rcp-sig-line {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 1px solid #000;
+  text-align: left;
+  padding-bottom: 1px;
+  overflow-wrap: anywhere;
+}
+
+.rcp-sig-line--filled {
+  font-weight: 700;
+  font-size: 10px;
+}
+
+.rcp-sig-pad {
+  margin-top: 20px;
+  text-align: center;
+}
+
+.rcp-sig-rule {
+  border-top: 1px solid #000;
+  width: 100%;
+}
+
+.rcp-sig-caption {
+  margin-top: 2px;
+  font-size: 8.5px;
+  color: #222;
+  text-align: center;
+}
 
 @media print {
-  html, body { width: auto; background: #fff; }
+  html, body {
+    width: 58mm;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
   #printArea {
     position: static !important;
-    width: auto !important;
+    width: 58mm !important;
     padding: 0 !important;
+    margin: 0 !important;
   }
-  #printArea .thermal { box-shadow: none; margin: 0; }
+  #printArea .thermal {
+    width: 58mm !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+  }
+  #printArea .thermal::after {
+    display: none !important;
+  }
 }

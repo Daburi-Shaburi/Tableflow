@@ -110,7 +110,8 @@ export async function POST(request, { params }) {
       });
     }
 
-    // Partial cancel: move selected unavailable items into a separate Cancelled order row
+    // Partial cancel: create split row first, move unavailable items, THEN mark Cancelled
+    // so realtime listeners on tbl_Order never read an empty Cancelled order before items move.
     const resolvedSessionId =
       order.session_id || LocalStateStore.getOrderSession(orderId) || null;
 
@@ -119,7 +120,7 @@ export async function POST(request, { params }) {
       .insert({
         table_id: order.table_id,
         order_type: order.order_type || 'Add-on',
-        status: 'Cancelled',
+        status: 'Pending',
         created_on: order.created_on || new Date().toISOString(),
         ...(staffId ? { staff_id: staffId } : {}),
         ...(resolvedSessionId ? { session_id: resolvedSessionId } : {}),
@@ -137,7 +138,7 @@ export async function POST(request, { params }) {
         .insert({
           table_id: order.table_id,
           order_type: order.order_type || 'Add-on',
-          status: 'Cancelled',
+          status: 'Pending',
           created_on: order.created_on || new Date().toISOString(),
           ...(staffId ? { staff_id: staffId } : {}),
         })
@@ -164,8 +165,24 @@ export async function POST(request, { params }) {
       .in('order_item_id', selectedIds);
 
     if (moveErr) {
+      await supabase.from('tbl_Order').delete().eq('order_id', cancelledOrderId);
       return NextResponse.json(
         { message: moveErr.message || 'Failed to move cancelled items.' },
+        { status: 500 }
+      );
+    }
+
+    const { error: markCancelledErr } = await supabase
+      .from('tbl_Order')
+      .update({
+        status: 'Cancelled',
+        ...(staffId ? { staff_id: staffId } : {}),
+      })
+      .eq('order_id', cancelledOrderId);
+
+    if (markCancelledErr) {
+      return NextResponse.json(
+        { message: markCancelledErr.message || 'Failed to finalize cancelled items.' },
         { status: 500 }
       );
     }

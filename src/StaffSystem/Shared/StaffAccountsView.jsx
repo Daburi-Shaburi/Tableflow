@@ -11,6 +11,11 @@ const INITIAL_REG_FORM = {
   extensionName: '',
   birthday: '',
   age: '',
+  sex: '',
+  civilStatus: '',
+  nationality: 'Filipino',
+  streetAddress: '',
+  zipCode: '',
   address: '',
   email: '',
   mobile: '',
@@ -18,6 +23,32 @@ const INITIAL_REG_FORM = {
   username: '',
   password: '',
 };
+
+const SEX_OPTIONS = ['Male', 'Female'];
+
+const CIVIL_STATUS_OPTIONS = ['Single', 'Married', 'Widowed', 'Separated', 'Annulled'];
+
+const NATIONALITY_SUGGESTIONS = [
+  'Filipino',
+  'American',
+  'Chinese',
+  'Japanese',
+  'Korean',
+  'Indian',
+  'British',
+  'Australian',
+  'Canadian',
+  'Dual Citizen',
+];
+
+const NCR_REGION_CODE = '130000000';
+
+function formatBarangayLabel(name) {
+  const clean = String(name || '').trim();
+  if (!clean) return '';
+  if (/^(brgy\.?|barangay)\s+/i.test(clean)) return clean;
+  return `Brgy. ${clean}`;
+}
 
 const INITIAL_EDIT_FORM = {
   role: 'Front Desk',
@@ -103,13 +134,21 @@ export default function StaffAccountsView({
   const [currentPage, setCurrentPage] = useState(1);
 
   const [regForm, setRegForm] = useState(INITIAL_REG_FORM);
+  const [regions, setRegions] = useState([]);
   const [provinces, setProvinces] = useState([]);
   const [cities, setCities] = useState([]);
   const [barangays, setBarangays] = useState([]);
 
+  const [selectedRegion, setSelectedRegion] = useState('');
   const [selectedProvince, setSelectedProvince] = useState('');
   const [selectedCity, setSelectedCity] = useState('');
   const [selectedBarangay, setSelectedBarangay] = useState('');
+  const [loadingGeo, setLoadingGeo] = useState({
+    regions: false,
+    provinces: false,
+    cities: false,
+    barangays: false,
+  });
   const [regFieldErrors, setRegFieldErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [regError, setRegError] = useState('');
@@ -131,78 +170,155 @@ export default function StaffAccountsView({
 
   const authHeaders = useMemo(() => buildStaffAuthHeaders(user), [user]);
 
-  const loadProvinces = async () => {
+  const isNcrSelected =
+    selectedRegion === NCR_REGION_CODE ||
+    (Boolean(selectedRegion) && !loadingGeo.provinces && provinces.length === 0 && cities.length > 0);
+
+  const loadRegionChildren = async (regionCode) => {
+    setProvinces([]);
+    setCities([]);
+    setBarangays([]);
+    setSelectedProvince('');
+    setSelectedCity('');
+    setSelectedBarangay('');
+    if (!regionCode) return;
+
+    // NCR (National Capital Region) has no provinces — load its cities/municipalities directly
+    if (regionCode === NCR_REGION_CODE) {
+      setSelectedProvince('NCR');
+      setLoadingGeo((prev) => ({ ...prev, cities: true }));
+      try {
+        const res = await axios.get(
+          `https://psgc.gitlab.io/api/regions/${regionCode}/cities-municipalities/`
+        );
+        const sortedCities = [...(res.data || [])].sort((a, b) => a.name.localeCompare(b.name));
+        setCities(sortedCities);
+      } catch (error) {
+        console.error('NCR CITY ERROR:', error);
+      } finally {
+        setLoadingGeo((prev) => ({ ...prev, cities: false }));
+      }
+      return;
+    }
+
+    setLoadingGeo((prev) => ({ ...prev, provinces: true }));
     try {
       const response = await axios.get(
-        "https://psgc.gitlab.io/api/provinces/"
+        `https://psgc.gitlab.io/api/regions/${regionCode}/provinces/`
       );
-
-      const sortedProvinces = [...response.data].sort((a, b) =>
+      const sortedProvinces = [...(response.data || [])].sort((a, b) =>
         a.name.localeCompare(b.name)
       );
-
-      setProvinces(sortedProvinces);
+      if (sortedProvinces.length === 0) {
+        // Fallback for any region without provinces: load cities directly from the region
+        setSelectedProvince('NCR');
+        const cityRes = await axios.get(
+          `https://psgc.gitlab.io/api/regions/${regionCode}/cities-municipalities/`
+        );
+        setCities([...(cityRes.data || [])].sort((a, b) => a.name.localeCompare(b.name)));
+      } else {
+        setProvinces(sortedProvinces);
+      }
     } catch (error) {
-      console.error("PROVINCE ERROR:", error);
+      console.error('PROVINCE ERROR:', error);
+    } finally {
+      setLoadingGeo((prev) => ({ ...prev, provinces: false }));
     }
   };
 
   const loadCities = async (provinceCode) => {
+    setCities([]);
+    setBarangays([]);
+    setSelectedCity('');
+    setSelectedBarangay('');
+    if (!provinceCode || provinceCode === 'NCR') return;
+
+    setLoadingGeo((prev) => ({ ...prev, cities: true }));
     try {
       const response = await axios.get(
         `https://psgc.gitlab.io/api/provinces/${provinceCode}/cities-municipalities/`
       );
-
-      const sortedCities = [...response.data].sort((a, b) =>
+      const sortedCities = [...(response.data || [])].sort((a, b) =>
         a.name.localeCompare(b.name)
       );
-
       setCities(sortedCities);
-      setBarangays([]);
-      setSelectedCity('');
-      setSelectedBarangay('');
     } catch (error) {
-      console.error("CITY ERROR:", error);
+      console.error('CITY ERROR:', error);
+    } finally {
+      setLoadingGeo((prev) => ({ ...prev, cities: false }));
     }
   };
 
   const loadBarangays = async (cityCode) => {
+    setBarangays([]);
+    setSelectedBarangay('');
+    if (!cityCode) return;
+
+    setLoadingGeo((prev) => ({ ...prev, barangays: true }));
     try {
       const response = await axios.get(
         `https://psgc.gitlab.io/api/cities-municipalities/${cityCode}/barangays/`
       );
-
-      const sortedBarangays = [...response.data].sort((a, b) =>
+      const sortedBarangays = [...(response.data || [])].sort((a, b) =>
         a.name.localeCompare(b.name)
       );
-
       setBarangays(sortedBarangays);
-      setSelectedBarangay('');
     } catch (error) {
-      console.error("BARANGAY ERROR:", error);
+      console.error('BARANGAY ERROR:', error);
+    } finally {
+      setLoadingGeo((prev) => ({ ...prev, barangays: false }));
     }
   };
 
   useEffect(() => {
-    loadProvinces();
+    let ignore = false;
+    async function fetchRegions() {
+      setLoadingGeo((prev) => ({ ...prev, regions: true }));
+      try {
+        const response = await axios.get('https://psgc.gitlab.io/api/regions/');
+        if (ignore) return;
+        const list = [...(response.data || [])].sort((a, b) => {
+          if (a.code === NCR_REGION_CODE) return -1;
+          if (b.code === NCR_REGION_CODE) return 1;
+          return String(a.regionName || a.name).localeCompare(String(b.regionName || b.name));
+        });
+        setRegions(list);
+      } catch (error) {
+        if (!ignore) console.error('REGION ERROR:', error);
+      } finally {
+        if (!ignore) setLoadingGeo((prev) => ({ ...prev, regions: false }));
+      }
+    }
+    fetchRegions();
+    return () => {
+      ignore = true;
+    };
   }, []);
 
-  useEffect(() => {
-    if (!selectedProvince || !selectedCity || !selectedBarangay) {
-      setRegForm((prev) => ({ ...prev, address: '' }));
-      return;
-    }
-
+  const composedAddress = useMemo(() => {
+    const street = regForm.streetAddress.trim();
+    const zip = regForm.zipCode.trim();
+    const regionObj = regions.find((r) => r.code === selectedRegion);
     const provinceName =
-      provinces.find((province) => province.code === selectedProvince)?.name || '';
-    const cityName =
-      cities.find((city) => city.code === selectedCity)?.name || '';
+      selectedRegion === NCR_REGION_CODE
+        ? 'Metro Manila'
+        : provinces.find((p) => p.code === selectedProvince)?.name ||
+          (selectedProvince === 'NCR' ? regionObj?.regionName || regionObj?.name || '' : '');
+    const cityName = cities.find((c) => c.code === selectedCity)?.name || '';
+    const brgyName = formatBarangayLabel(selectedBarangay);
 
-    setRegForm((prev) => ({
-      ...prev,
-      address: `${selectedBarangay}, ${cityName}, ${provinceName}`,
-    }));
-  }, [selectedProvince, selectedCity, selectedBarangay, provinces, cities]);
+    return [street, brgyName, cityName, provinceName, zip].filter(Boolean).join(', ');
+  }, [
+    regForm.streetAddress,
+    regForm.zipCode,
+    selectedRegion,
+    selectedProvince,
+    selectedCity,
+    selectedBarangay,
+    regions,
+    provinces,
+    cities,
+  ]);
 
   async function fetchAccountsList({ showSpinner = true } = {}) {
     if (showSpinner) setLoadingAccounts(true);
@@ -320,11 +436,31 @@ export default function StaffAccountsView({
     });
   }
 
+  function resetAddressSelection() {
+    setSelectedRegion('');
+    setSelectedProvince('');
+    setSelectedCity('');
+    setSelectedBarangay('');
+    setProvinces([]);
+    setCities([]);
+    setBarangays([]);
+  }
+
+  function clearFieldError(field) {
+    setRegFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
+
   function handleCancelRegister() {
     setRegError('');
     setRegFieldErrors({});
     setShowPassword(false);
     setRegForm(INITIAL_REG_FORM);
+    resetAddressSelection();
     setView('staff');
   }
 
@@ -333,6 +469,11 @@ export default function StaffAccountsView({
     const firstName = form.firstName.trim();
     const lastName = form.lastName.trim();
     const birthday = form.birthday.trim();
+    const sex = form.sex.trim();
+    const civilStatus = form.civilStatus.trim();
+    const nationality = form.nationality.trim();
+    const streetAddress = form.streetAddress.trim();
+    const zipCode = form.zipCode.trim();
     const email = form.email.trim();
     const mobile = form.mobile.trim();
     const role = form.role.trim();
@@ -351,11 +492,28 @@ export default function StaffAccountsView({
       }
     }
 
+    if (!sex) errors.sex = 'Please select sex.';
+    if (!civilStatus) errors.civilStatus = 'Please select civil status.';
+    if (!nationality) errors.nationality = 'Nationality is required.';
+
+    if (!selectedRegion) errors.region = 'Please select a region.';
+    if (!isNcrSelected && !selectedProvince) errors.province = 'Please select a province.';
+    if (!selectedCity) errors.city = 'Please select a city or municipality.';
+    if (!selectedBarangay) errors.barangay = 'Please select a barangay.';
+    if (!streetAddress) {
+      errors.streetAddress = 'House/Unit No., Street, or Subdivision is required.';
+    }
+    if (zipCode && !/^\d{4}$/.test(zipCode)) {
+      errors.zipCode = 'Enter a 4-digit Philippine ZIP code.';
+    }
+
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       errors.email = 'Enter a valid email address.';
     }
 
-    if (mobile && !/^09\d{9}$/.test(mobile)) {
+    if (!mobile) {
+      errors.mobile = 'Mobile number is required.';
+    } else if (!/^09\d{9}$/.test(mobile)) {
       errors.mobile = 'Enter an 11-digit mobile number starting with 09.';
     }
 
@@ -404,8 +562,12 @@ export default function StaffAccountsView({
           firstName,
           middleName: regForm.middleName.trim(),
           lastName,
+          extensionName: regForm.extensionName.trim(),
           birthday: regForm.birthday,
-          address: regForm.address.trim(),
+          sex: regForm.sex.trim(),
+          civilStatus: regForm.civilStatus.trim(),
+          nationality: regForm.nationality.trim(),
+          address: composedAddress,
           email: regForm.email.trim(),
           mobile: regForm.mobile.trim(),
           role,
@@ -436,11 +598,7 @@ export default function StaffAccountsView({
       }
 
       setRegForm(INITIAL_REG_FORM);
-      setSelectedProvince('');
-      setSelectedCity('');
-      setSelectedBarangay('');
-      setCities([]);
-      setBarangays([]);
+      resetAddressSelection();
       setRegFieldErrors({});
       setShowPassword(false);
       setRegSuccess(data.message || 'Staff account created successfully.');
@@ -1021,32 +1179,28 @@ export default function StaffAccountsView({
                   <p className="field-error">{regFieldErrors.lastName || ''}</p>
                 </div>
                 <div className="field field--third" data-field="extensionName">
+                  <label htmlFor="reg-extension">
+                    Suffix / Extension <span className="label-hint">(optional)</span>
+                  </label>
                   <div className="input-wrap">
-                    <div className="field field--third" data-field="extensionName">
-                      <label htmlFor="reg-extension">
-                        Suffix / Extension Name
-                        <span className="label-hint">(optional)</span>
-                      </label>
-
-                      <div className="input-wrap">
-                        <input
-                          className="input"
-                          type="text"
-                          id="reg-extension"
-                          maxLength={10}
-                          placeholder="e.g. Jr., Sr., II, III"
-                          value={regForm.extensionName}
-                          onChange={(e) =>
-                            handleRegFieldChange('extensionName', e.target.value)
-                          }
-                        />
-                      </div>
-
-                      <p className="field-error" />
-                    </div>
+                    <svg className="icon input-icon">
+                      <use href="#icon-user" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type="text"
+                      id="reg-extension"
+                      maxLength={10}
+                      placeholder="e.g. Jr., Sr., II, III"
+                      value={regForm.extensionName}
+                      onChange={(e) =>
+                        handleRegFieldChange('extensionName', e.target.value)
+                      }
+                    />
                   </div>
                   <p className="field-error" />
                 </div>
+
                 <div
                   className={`field field--third${
                     regFieldErrors.birthday ||
@@ -1080,7 +1234,7 @@ export default function StaffAccountsView({
                   </p>
                 </div>
 
-                <div className="field field--sixth" data-field="age">
+                <div className="field field--third" data-field="age">
                   <label htmlFor="reg-age">Age</label>
                   <div className="input-wrap">
                     <svg className="icon input-icon">
@@ -1092,95 +1246,360 @@ export default function StaffAccountsView({
                       id="reg-age"
                       readOnly
                       tabIndex={-1}
-                      placeholder="Auto"
+                      placeholder="Auto-computed"
                       value={regForm.age}
                     />
                   </div>
                   <p className="field-error" />
                 </div>
 
-                <div className="field field--third">
-                  <label>Province</label>
-
-                  <select
-                    className="select"
-                    value={selectedProvince}
-                    onChange={(e) => {
-                      setSelectedProvince(e.target.value);
-                      loadCities(e.target.value);
-                    }}
-                  >
-                    <option value="">Select Province</option>
-
-                    {provinces.map((province) => (
-                      <option
-                        key={province.code}
-                        value={province.code}
-                      >
-                        {province.name}
-                      </option>
-                    ))}
-                  </select>
+                <div
+                  className={`field field--third${
+                    regFieldErrors.sex ? ' field--invalid' : ''
+                  }`}
+                  data-field="sex"
+                >
+                  <label htmlFor="reg-sex">Sex</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-user" />
+                    </svg>
+                    <select
+                      className="select has-icon"
+                      id="reg-sex"
+                      value={regForm.sex}
+                      onChange={(e) =>
+                        handleRegFieldChange('sex', e.target.value)
+                      }
+                    >
+                      <option value="">Select Sex</option>
+                      {SEX_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <p className="field-error">{regFieldErrors.sex || ''}</p>
                 </div>
 
-                <div className="field field--third">
-                  <label>City / Municipality</label>
-
-                  <select
-                    className="select"
-                    value={selectedCity}
-                    onChange={(e) => {
-                      setSelectedCity(e.target.value);
-                      loadBarangays(e.target.value);
-                    }}
-                    disabled={!selectedProvince}
-                  >
-                    <option value="">Select City</option>
-
-                    {cities.map((city) => (
-                      <option
-                        key={city.code}
-                        value={city.code}
-                      >
-                        {city.name}
-                      </option>
-                    ))}
-                  </select>
+                <div
+                  className={`field field--third${
+                    regFieldErrors.civilStatus ? ' field--invalid' : ''
+                  }`}
+                  data-field="civilStatus"
+                >
+                  <label htmlFor="reg-civil-status">Civil Status</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-idcard" />
+                    </svg>
+                    <select
+                      className="select has-icon"
+                      id="reg-civil-status"
+                      value={regForm.civilStatus}
+                      onChange={(e) =>
+                        handleRegFieldChange('civilStatus', e.target.value)
+                      }
+                    >
+                      <option value="">Select Civil Status</option>
+                      {CIVIL_STATUS_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <p className="field-error">{regFieldErrors.civilStatus || ''}</p>
                 </div>
 
-                <div className="field field--third">
-                  <label>Barangay</label>
+                <div
+                  className={`field field--third${
+                    regFieldErrors.nationality ? ' field--invalid' : ''
+                  }`}
+                  data-field="nationality"
+                >
+                  <label htmlFor="reg-nationality">Nationality</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-badge" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type="text"
+                      id="reg-nationality"
+                      list="reg-nationality-list"
+                      maxLength={40}
+                      placeholder="e.g. Filipino"
+                      value={regForm.nationality}
+                      onChange={(e) =>
+                        handleRegFieldChange('nationality', e.target.value)
+                      }
+                    />
+                    <datalist id="reg-nationality-list">
+                      {NATIONALITY_SUGGESTIONS.map((item) => (
+                        <option key={item} value={item} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <p className="field-error">{regFieldErrors.nationality || ''}</p>
+                </div>
+              </div>
+            </section>
 
-                  <select
-                    className="select"
-                    value={selectedBarangay}
-                    onChange={(e) =>
-                      setSelectedBarangay(e.target.value)
-                    }
-                    disabled={!selectedCity}
-                  >
-                    <option value="">Select Barangay</option>
-
-                    {barangays.map((barangay) => (
-                      <option
-                        key={barangay.code}
-                        value={barangay.name}
-                      >
-                        {barangay.name}
+            <section className="form-section">
+              <h3 className="form-section-title">
+                <svg className="icon">
+                  <use href="#icon-pin" />
+                </svg>
+                Residential Address
+              </h3>
+              <div className="form-grid">
+                <div
+                  className={`field field--half${
+                    regFieldErrors.region ? ' field--invalid' : ''
+                  }`}
+                  data-field="region"
+                >
+                  <label htmlFor="reg-region">Region</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-pin" />
+                    </svg>
+                    <select
+                      className="select has-icon"
+                      id="reg-region"
+                      value={selectedRegion}
+                      disabled={loadingGeo.regions}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        setSelectedRegion(code);
+                        clearFieldError('region');
+                        clearFieldError('province');
+                        clearFieldError('city');
+                        clearFieldError('barangay');
+                        loadRegionChildren(code);
+                      }}
+                    >
+                      <option value="">
+                        {loadingGeo.regions ? 'Loading regions…' : 'Select Region'}
                       </option>
-                    ))}
-                  </select>
+                      {regions.map((region) => (
+                        <option key={region.code} value={region.code}>
+                          {region.regionName
+                            ? `${region.name} — ${region.regionName}`
+                            : region.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <p className="field-error">{regFieldErrors.region || ''}</p>
                 </div>
 
-                <div className="field field--third">
-                  <label>Full Address</label>
+                <div
+                  className={`field field--half${
+                    regFieldErrors.province ? ' field--invalid' : ''
+                  }`}
+                  data-field="province"
+                >
+                  <label htmlFor="reg-province">
+                    Province{' '}
+                    {selectedRegion === NCR_REGION_CODE && (
+                      <span className="label-hint">(Metro Manila)</span>
+                    )}
+                  </label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-pin" />
+                    </svg>
+                    <select
+                      className="select has-icon"
+                      id="reg-province"
+                      value={selectedProvince}
+                      disabled={!selectedRegion || isNcrSelected || loadingGeo.provinces}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        setSelectedProvince(code);
+                        clearFieldError('province');
+                        clearFieldError('city');
+                        clearFieldError('barangay');
+                        loadCities(code);
+                      }}
+                    >
+                      {isNcrSelected ? (
+                        <option value="NCR">Metro Manila (NCR)</option>
+                      ) : (
+                        <>
+                          <option value="">
+                            {loadingGeo.provinces
+                              ? 'Loading provinces…'
+                              : selectedRegion
+                                ? 'Select Province'
+                                : 'Select Region first'}
+                          </option>
+                          {provinces.map((province) => (
+                            <option key={province.code} value={province.code}>
+                              {province.name}
+                            </option>
+                          ))}
+                        </>
+                      )}
+                    </select>
+                  </div>
+                  <p className="field-error">{regFieldErrors.province || ''}</p>
+                </div>
 
-                  <input
-                    className="input"
-                    type="text"
-                    value={regForm.address}
-                    readOnly
-                  />
+                <div
+                  className={`field field--half${
+                    regFieldErrors.city ? ' field--invalid' : ''
+                  }`}
+                  data-field="city"
+                >
+                  <label htmlFor="reg-city">City / Municipality</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-pin" />
+                    </svg>
+                    <select
+                      className="select has-icon"
+                      id="reg-city"
+                      value={selectedCity}
+                      disabled={(!selectedProvince && !isNcrSelected) || loadingGeo.cities}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        setSelectedCity(code);
+                        clearFieldError('city');
+                        clearFieldError('barangay');
+                        loadBarangays(code);
+                      }}
+                    >
+                      <option value="">
+                        {loadingGeo.cities
+                          ? 'Loading cities…'
+                          : selectedProvince || isNcrSelected
+                            ? 'Select City / Municipality'
+                            : 'Select Province first'}
+                      </option>
+                      {cities.map((city) => (
+                        <option key={city.code} value={city.code}>
+                          {city.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <p className="field-error">{regFieldErrors.city || ''}</p>
+                </div>
+
+                <div
+                  className={`field field--half${
+                    regFieldErrors.barangay ? ' field--invalid' : ''
+                  }`}
+                  data-field="barangay"
+                >
+                  <label htmlFor="reg-barangay">Barangay</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-pin" />
+                    </svg>
+                    <select
+                      className="select has-icon"
+                      id="reg-barangay"
+                      value={selectedBarangay}
+                      disabled={!selectedCity || loadingGeo.barangays}
+                      onChange={(e) => {
+                        setSelectedBarangay(e.target.value);
+                        clearFieldError('barangay');
+                      }}
+                    >
+                      <option value="">
+                        {loadingGeo.barangays
+                          ? 'Loading barangays…'
+                          : selectedCity
+                            ? 'Select Barangay'
+                            : 'Select City first'}
+                      </option>
+                      {barangays.map((barangay) => (
+                        <option key={barangay.code} value={barangay.name}>
+                          {barangay.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <p className="field-error">{regFieldErrors.barangay || ''}</p>
+                </div>
+
+                <div
+                  className={`field field--two-thirds${
+                    regFieldErrors.streetAddress ? ' field--invalid' : ''
+                  }`}
+                  data-field="streetAddress"
+                >
+                  <label htmlFor="reg-street">
+                    House / Unit No., Bldg., Street, Subdivision
+                  </label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-pin" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type="text"
+                      id="reg-street"
+                      maxLength={140}
+                      placeholder="e.g. Blk 5 Lot 12 Dahlia St., Fairview Subd."
+                      value={regForm.streetAddress}
+                      onChange={(e) =>
+                        handleRegFieldChange('streetAddress', e.target.value)
+                      }
+                    />
+                  </div>
+                  <p className="field-error">{regFieldErrors.streetAddress || ''}</p>
+                </div>
+
+                <div
+                  className={`field field--third${
+                    regFieldErrors.zipCode ? ' field--invalid' : ''
+                  }`}
+                  data-field="zipCode"
+                >
+                  <label htmlFor="reg-zip">
+                    ZIP / Postal Code <span className="label-hint">(optional)</span>
+                  </label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon">
+                      <use href="#icon-hash" />
+                    </svg>
+                    <input
+                      className="input has-icon"
+                      type="text"
+                      id="reg-zip"
+                      inputMode="numeric"
+                      maxLength={4}
+                      placeholder="e.g. 1118"
+                      value={regForm.zipCode}
+                      onChange={(e) =>
+                        handleRegFieldChange(
+                          'zipCode',
+                          e.target.value.replace(/\D/g, '').slice(0, 4)
+                        )
+                      }
+                    />
+                  </div>
+                  <p className="field-error">{regFieldErrors.zipCode || ''}</p>
+                </div>
+
+                <div className="field field--full">
+                  <div className="address-preview-box" aria-live="polite">
+                    <span className="address-preview-label">Complete Address Preview</span>
+                    <p
+                      className={`address-preview-value${
+                        composedAddress ? '' : ' address-preview-value--empty'
+                      }`}
+                    >
+                      {composedAddress ||
+                        'Select Region, Province, City, Barangay, and enter House/Street details above.'}
+                    </p>
+                  </div>
                 </div>
               </div>
             </section>

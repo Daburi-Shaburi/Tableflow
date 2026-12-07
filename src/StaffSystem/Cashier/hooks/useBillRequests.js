@@ -98,6 +98,25 @@ async function fetchBillsList() {
   }
 }
 
+  // 3b. Load persisted per-customer ID verification records (non-fatal if empty)
+  let storedDecisions = {};
+  if (tableIds.length > 0) {
+    try {
+      const decRes = await fetch(
+        `/api/cashier/bills/discount?tableIds=${encodeURIComponent(tableIds.join(','))}`,
+        { cache: 'no-store' }
+      );
+      if (decRes.ok) {
+        const decJson = await decRes.json().catch(() => ({}));
+        if (decJson?.decisions && typeof decJson.decisions === 'object') {
+          storedDecisions = decJson.decisions;
+        }
+      }
+    } catch {
+      // Ignore transient fetch errors; DB discount_verified / discount_pax still work
+    }
+  }
+
   // 4. One bill per party (a party can have several tables)
   const groups = new Map();
   for (const t of billingTables) {
@@ -171,12 +190,37 @@ async function fetchBillsList() {
       return null;
     })();
 
-    const discountVerified = Boolean(discountRequest && q?.discount_verified);
-    const discountPax = discountVerified ? Math.max(0, Number(q?.discount_pax) || 0) : 0;
+    let storedBeneficiaries = [];
+    let storedLocalVerified = false;
+    let storedLocalPax = 0;
+    for (const t of g.tables) {
+      const rec = storedDecisions[String(t.table_id)];
+      if (!rec) continue;
+      if (rec.startTime && t.start_time) {
+        const a = new Date(rec.startTime).getTime();
+        const b = new Date(t.start_time).getTime();
+        if (Number.isFinite(a) && Number.isFinite(b) && a !== b) continue;
+      }
+      if (rec.verified) {
+        storedLocalVerified = true;
+        storedLocalPax = Math.max(0, Number(rec.pax) || 0);
+      }
+      if (Array.isArray(rec.beneficiaries) && rec.beneficiaries.length > 0) {
+        storedBeneficiaries = rec.beneficiaries;
+        break;
+      }
+    }
+
+    const discountVerified = Boolean(
+      discountRequest && (q ? q.discount_verified : storedLocalVerified)
+    );
+    const discountPax = discountVerified
+      ? Math.max(0, Number(q ? q.discount_pax : storedLocalPax) || 0)
+      : 0;
     const discountDecision = discountVerified
       ? discountPax > 0
-        ? { status: 'approved', pax: discountPax }
-        : { status: 'rejected', pax: 0 }
+        ? { status: 'approved', pax: discountPax, beneficiaries: storedBeneficiaries }
+        : { status: 'rejected', pax: 0, beneficiaries: [] }
       : null;
     const discountAmount =
       discountDecision?.status === 'approved' ? computeDiscount(discountDecision.pax) : 0;
@@ -413,9 +457,9 @@ export default function useBillRequests() {
     return true;
   }
 
-  // Cashier verifies customer IDs and submits the number of discounted customers.
+  // Cashier verifies customer IDs and submits the number of discounted customers + ID records.
   // status: 'approved' | 'rejected' | 'pending' (undo)
-  async function saveDiscountDecision(bill, { status, pax = 0 }) {
+  async function saveDiscountDecision(bill, { status, pax = 0, beneficiaries = [] }) {
     try {
       const res = await fetch('/api/cashier/bills/discount', {
         method: 'POST',
@@ -426,6 +470,7 @@ export default function useBillRequests() {
           status,
           discountPax: pax,
           discountType: bill.discountRequest || null,
+          beneficiaries,
         }),
       });
       const data = await res.json().catch(() => ({}));

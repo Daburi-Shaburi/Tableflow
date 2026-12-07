@@ -53,6 +53,23 @@ export function getStaffLastName(user, fallback = 'Staff') {
 }
 
 /**
+ * Resolves a clean human-readable role label for display under the user's name.
+ */
+export function getStaffRoleLabel(user, fallback = 'Staff') {
+  const raw = String(user?.role || '').trim();
+  const key = raw.toLowerCase().replace(/[\s_-]+/g, '');
+
+  if (key === 'admin' || key === 'administrator') return 'Admin';
+  if (key === 'owner') return 'Owner';
+  if (key === 'frontdesk') return 'Front Desk';
+  if (key === 'cashier') return 'Cashier';
+  if (key === 'waiter' || key === 'kitchen') return 'Waiter';
+  if (key === 'inventory' || key === 'inventorystaff') return 'Inventory Staff';
+
+  return raw || fallback;
+}
+
+/**
  * Provides a live 1-second GMT+8 clock string and the logged-in user's first_name
  * pulled directly from tbl_AccountDetail in the database.
  */
@@ -113,5 +130,10 @@ export function useStaffHeader(user, fallback = 'Staff') {
     [user, fallback]
   );
 
-  return { currentTime, firstName, lastName };
+  const roleLabel = useMemo(
+    () => getStaffRoleLabel(user, fallback),
+    [user, fallback]
+  );
+
+  return { currentTime, firstName, lastName, roleLabel };
 }

@@ -1,19 +1,19 @@
 /* =====================================================
    UNLTD 199 - Customer Order Screen
-   RESPONSIVE STYLES  (designed for TABLETS)
+   RESPONSIVE STYLES (Tablets & Phones)
    -----------------------------------------------------
    Loaded AFTER order.css, so these rules override it.
-   Tablet landscape (about 1000-1280px wide): the normal layout in order.css
-   Tablet portrait  (up to 900px wide):       section 1 below
-   Small tablet / phone (up to 700px):        section 2 below
-   Phone (up to 600px, backup only):          section 3 below
+   - <= 1100px: Smaller tablet landscape
+   - <= 900px : Tablet portrait
+   - <= 768px : Mobile / Phone (compact header, bottom nav, scaled elements)
+   - <= 480px : Compact phone (extra tight spacing & type scale)
    ===================================================== */
 
 
 /* ---------- 0. SMALLER TABLET LANDSCAPE (up to 1100px) ---------- */
 @media (max-width: 1100px) {
   :root {
-    --sidebar-width: 96px;
+    --sidebar-width: 92px;
   }
 
   .content {
@@ -28,8 +28,17 @@
 
 /* ---------- 1. TABLET PORTRAIT (up to 900px) ---------- */
 @media (max-width: 900px) {
+  .topbar {
+    padding: 0 16px;
+  }
+
+  .topbar-info {
+    gap: 14px;
+    font-size: 0.9rem;
+  }
+
   .menu-grid {
-    grid-template-columns: repeat(3, 1fr); /* still 3 cards per row */
+    grid-template-columns: repeat(3, 1fr);
     gap: 14px;
   }
 
@@ -37,55 +46,92 @@
     padding: var(--space-medium);
   }
 
-  /* Order Summary and Payment Method stack on top of each other */
   .bill-layout {
     grid-template-columns: 1fr;
   }
 
-  /* Search box gets its own full-width row under the category tabs */
   .search-box {
     width: 100%;
   }
 }
 
 
-/* ---------- 2. SMALL TABLET (up to 700px) ---------- */
-@media (max-width: 700px) {
-  .menu-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  .item-image--card {
-    height: 140px;
-  }
-}
-
-
-/* ---------- 3. PHONE (up to 600px, backup only) ---------- */
-@media (max-width: 600px) {
+/* ---------- 2. MOBILE / PHONE (up to 768px) ---------- */
+@media (max-width: 768px) {
   :root {
     --topbar-height: auto;
+    --space-small: 10px;
+    --space-medium: 14px;
+    --space-large: 20px;
   }
 
+  /* Compact two-row top bar */
   .topbar {
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 8px 12px;
+    position: sticky;
+    top: 0;
+    z-index: 25;
+  }
+
+  .brand {
     gap: 8px;
-    padding: 10px 14px;
+  }
+
+  .brand-flame {
+    width: 26px;
+    height: 30px;
+  }
+
+  .brand-name {
+    font-size: 1.1rem;
+    letter-spacing: 0.3px;
+  }
+
+  .brand-sub {
+    font-size: 0.62rem;
   }
 
   .topbar-info {
     width: 100%;
     justify-content: space-between;
-    gap: 10px;
-    font-size: 0.8rem;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    font-size: 0.78rem;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
   }
 
-  .brand-flame {
-    width: 30px;
-    height: 30px;
+  .info-item {
+    gap: 4px;
+    white-space: nowrap;
   }
 
-  /* Side menu moves to the bottom of the screen */
+  .info-item .icon {
+    width: 1.1em;
+    height: 1.1em;
+  }
+
+  .info-item--timer .icon--large {
+    width: 1.35em;
+    height: 1.35em;
+  }
+
+  .info-divider {
+    display: none;
+  }
+
+  .timer-text strong {
+    font-size: 0.92rem;
+  }
+
+  .timer-text small {
+    font-size: 0.62rem;
+  }
+
+  /* Bottom navigation bar on phones */
   .app-body {
     flex-direction: column;
   }
@@ -95,61 +141,207 @@
     bottom: 0;
     left: 0;
     right: 0;
-    z-index: 20;
+    z-index: 30;
     width: 100%;
     display: flex;
-    padding-top: 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.15);
+    padding: 0 0 env(safe-area-inset-bottom, 0px);
+    border-top: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 -2px 10px rgba(42, 26, 20, 0.18);
   }
 
   .nav-button {
-    padding: 10px 4px;
+    flex: 1;
+    padding: 8px 4px;
+    gap: 3px;
+    font-size: 0.72rem;
   }
 
   .nav-button .icon {
-    width: 26px;
-    height: 26px;
+    width: 21px;
+    height: 21px;
   }
 
-  /* Space so the bottom menu does not cover the content */
+  /* Main content spacing above bottom nav */
   .content {
-    padding: 14px 14px 100px;
+    padding: 12px 12px calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Menu toolbar: scrollable compact category pills + compact search */
+  .menu-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .category-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+
+  .category-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .category-tab {
+    flex-shrink: 0;
+    min-height: 36px;
+    padding: 6px 13px;
+    font-size: 0.84rem;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .category-tab .icon {
+    width: 1.05em;
+    height: 1.05em;
   }
 
   .search-box {
     width: 100%;
   }
 
-  .menu-grid {
-    gap: 12px;
+  .search-box .icon {
+    left: 12px;
+    width: 1.05em;
+    height: 1.05em;
   }
 
-  .menu-card {
-    padding: 10px;
+  .search-box input {
+    min-height: 38px;
+    padding: 8px 14px 8px 36px;
+    font-size: 0.88rem;
   }
 
-  .item-image--card {
-    height: 110px;
-  }
-
-  .menu-card-name,
-  .menu-card-price {
+  .closed-banner {
+    margin-top: 10px;
+    margin-bottom: 10px;
+    padding: 10px 12px;
     font-size: 0.85rem;
   }
 
-  /* My Orders: hide the Status and Price columns on phones */
-  .orders-row {
-    grid-template-columns: 2fr 0.5fr 0.9fr;
-    padding: 10px;
+  /* 2-column compact menu grid */
+  .menu-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 12px;
   }
 
-  .orders-row > :nth-child(3),
+  .menu-card {
+    padding: 9px;
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .item-image--card {
+    aspect-ratio: 4 / 3;
+    height: auto;
+  }
+
+  .item-emoji {
+    font-size: 2.1rem;
+  }
+
+  .menu-card-footer {
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .menu-card-footer > div {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .menu-card-name {
+    font-size: 0.86rem;
+    line-height: 1.25;
+    overflow-wrap: break-word;
+  }
+
+  .menu-card-price {
+    font-size: 0.86rem;
+    margin-top: 2px;
+  }
+
+  .add-button {
+    width: 34px;
+    height: 34px;
+  }
+
+  .add-button .icon {
+    width: 1.05em;
+    height: 1.05em;
+  }
+
+  /* Panels (My Orders & Bill Out) */
+  .panel {
+    padding: 14px;
+    border-radius: 12px;
+  }
+
+  .panel-title {
+    font-size: 1.1rem;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .panel-title .icon--large,
+  .bill-heading .icon--large {
+    width: 1.4em;
+    height: 1.4em;
+  }
+
+  .panel-title--small {
+    font-size: 1.05rem;
+  }
+
+  .panel-subtitle {
+    font-size: 0.82rem;
+  }
+
+  .bill-heading {
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .bill-layout {
+    gap: 12px;
+  }
+
+  .bill-box {
+    padding: 13px;
+    border-radius: 10px;
+  }
+
+  .box-title {
+    font-size: 0.92rem;
+    margin-bottom: 10px;
+  }
+
+  /* My Orders: show Item, Qty, Status, Total (hide only Unit Price column) */
+  .orders-row {
+    grid-template-columns: minmax(0, 1.8fr) 0.45fr auto auto;
+    gap: 6px;
+    padding: 9px 10px;
+    font-size: 0.82rem;
+  }
+
+  .orders-row--head {
+    font-size: 0.74rem;
+    padding: 8px 10px;
+  }
+
   .orders-row > :nth-child(4) {
     display: none;
   }
 
   .orders-row--bill {
-    grid-template-columns: 2fr 0.5fr 0.9fr;
+    grid-template-columns: minmax(0, 1.8fr) 0.45fr auto;
   }
 
   .orders-row--bill > :nth-child(3) {
@@ -158,25 +350,276 @@
 
   .orders-row--bill > :nth-child(4) {
     display: block;
+    text-align: right;
+    white-space: nowrap;
   }
 
-  .bill-row {
-    grid-template-columns: 1.8fr 0.5fr 1fr;
-    padding: 8px 6px;
+  .item-cell {
+    gap: 8px;
+  }
+
+  .item-cell-name {
+    font-size: 0.84rem;
+    line-height: 1.25;
+    overflow-wrap: break-word;
+  }
+
+  .status-label {
+    padding: 2px 7px;
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+
+  .total-box {
+    padding: 10px 12px;
+    font-size: 0.96rem;
+    margin-top: 10px;
+  }
+
+  /* Payment & Discount controls */
+  .payment-options {
+    gap: 8px;
+  }
+
+  .payment-option {
+    min-height: 44px;
+    padding: 10px 8px;
+    font-size: 0.9rem;
+    gap: 6px;
+  }
+
+  .bill-discount-title {
+    font-size: 0.88rem;
+  }
+
+  .bill-discount-option {
+    font-size: 0.88rem;
+  }
+
+  .bill-discount-hint {
+    font-size: 0.82rem;
+  }
+
+  .request-status {
+    padding: 8px 10px;
+    font-size: 0.85rem;
+  }
+
+  .payment-note {
+    padding: 11px 12px;
+    font-size: 0.82rem;
+    gap: 8px;
+  }
+
+  /* Buttons */
+  .button {
+    min-height: 44px;
+    padding: 10px 18px;
+    font-size: 0.9rem;
+  }
+
+  .button--full {
+    margin-top: 14px;
+  }
+
+  /* Order drawer & FAB positioned cleanly above bottom nav */
+  .order-drawer {
+    width: min(360px, 92vw);
+  }
+
+  .order-drawer-head {
+    padding: 14px 16px;
+  }
+
+  .order-drawer-title {
+    font-size: 1.02rem;
+  }
+
+  .order-drawer-sub {
+    font-size: 0.78rem;
+  }
+
+  .order-drawer-body {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .order-drawer-item {
+    padding: 10px;
+    gap: 6px;
+  }
+
+  .order-drawer-item-name {
+    font-size: 0.88rem;
+  }
+
+  .order-drawer-item-price {
+    font-size: 0.76rem;
+  }
+
+  .order-drawer-foot {
+    padding: 12px 14px calc(16px + env(safe-area-inset-bottom, 0px));
+    gap: 10px;
+  }
+
+  .order-drawer-total {
+    font-size: 0.98rem;
+  }
+
+  .order-drawer-fab {
+    right: 14px;
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+    width: 48px;
+    height: 48px;
+  }
+
+  .order-drawer-fab .icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .order-drawer-fab-badge {
+    min-width: 20px;
+    height: 20px;
+    font-size: 0.7rem;
+  }
+
+  /* Modals scaled comfortably for phones */
+  .modal-overlay {
+    padding: 14px;
+  }
+
+  .modal {
+    max-width: 420px;
+    border-radius: 12px;
+  }
+
+  .modal-bar {
+    height: 18px;
   }
 
   .modal-body {
-    padding: var(--space-medium);
+    padding: 18px 16px;
+  }
+
+  .icon--huge {
+    width: 48px;
+    height: 48px;
+  }
+
+  .modal-title {
+    font-size: 1.02rem;
+  }
+
+  .modal-text {
+    font-size: 0.88rem;
+    line-height: 1.45;
+  }
+
+  .assist-reasons {
+    gap: 6px;
+  }
+
+  .assist-reason-btn {
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 0.84rem;
+  }
+
+  .assist-custom-input {
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 0.88rem;
+  }
+
+  .modal-buttons {
+    width: 100%;
+    gap: 10px;
+    margin-top: 14px;
   }
 
   .modal-buttons .button {
     flex: 1;
     min-width: 0;
-    padding-left: 12px;
-    padding-right: 12px;
+    padding: 10px 12px;
+    font-size: 0.88rem;
   }
 
-  .toast {
-    bottom: 90px;
+  /* Toast sits above bottom navigation */
+  .toast,
+  .tableside-toast {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 9px 16px !important;
+    font-size: 0.84rem !important;
+    max-width: calc(100vw - 24px) !important;
+  }
+}
+
+
+/* ---------- 3. COMPACT PHONE (up to 420px) ---------- */
+@media (max-width: 420px) {
+  .brand-sub {
+    display: none;
+  }
+
+  .topbar-info {
+    font-size: 0.74rem;
+    gap: 4px 8px;
+  }
+
+  .timer-text strong {
+    font-size: 0.86rem;
+  }
+
+  .content {
+    padding: 10px 10px calc(72px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .menu-grid {
+    gap: 8px;
+  }
+
+  .menu-card {
+    padding: 8px;
+  }
+
+  .menu-card-name,
+  .menu-card-price {
+    font-size: 0.8rem;
+  }
+
+  .add-button {
+    width: 30px;
+    height: 30px;
+  }
+
+  .panel {
+    padding: 12px 10px;
+  }
+
+  .bill-box {
+    padding: 11px 10px;
+  }
+
+  .orders-row {
+    font-size: 0.76rem;
+    padding: 8px 8px;
+  }
+
+  .item-cell-name {
+    font-size: 0.78rem;
+  }
+
+  .status-label {
+    font-size: 0.68rem;
+    padding: 2px 6px;
+  }
+
+  .assist-reasons {
+    grid-template-columns: 1fr;
+  }
+
+  .order-drawer {
+    width: 100vw;
   }
 }
