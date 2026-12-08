@@ -507,8 +507,9 @@ export default function CustomerTablesidePage({ params }) {
               margin: '0 0 14px',
             }}
           >
-            Your transaction has ended and this table is now closed. Thank you for dining with us
-            at <strong>UNLTD 199</strong>!
+            Your transaction has ended and this table is now closed. Please wait for the Receipt.
+            Thank you for dining with us.
+            at <strong>UNLTD 199</strong>! 
           </p>
           <p
             style={{
