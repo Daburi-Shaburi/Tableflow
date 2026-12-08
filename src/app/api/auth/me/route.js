@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabase } from '../../../../lib/supabase/server';
 import { createTableManagementContext } from '../../../../lib/tableside';
+import RoleGuard from '../../../../lib/tableside/security/RoleGuard';
 
 /**
  * GET /api/auth/me - Returns fresh profile details (including first_name from tbl_AccountDetail)
@@ -29,17 +30,22 @@ export async function GET(request) {
       );
     }
 
+    const userPayload = {
+      id: account.user_id,
+      staffId: account.staff_id,
+      firstName: account.first_name || '',
+      lastName: account.last_name || '',
+      name:
+        account.full_name ||
+        [account.first_name, account.last_name].filter(Boolean).join(' ') ||
+        '',
+      role: account.role || actor.role || '',
+    };
+
     return NextResponse.json({
       user: {
-        id: account.user_id,
-        staffId: account.staff_id,
-        firstName: account.first_name || '',
-        lastName: account.last_name || '',
-        name:
-          account.full_name ||
-          [account.first_name, account.last_name].filter(Boolean).join(' ') ||
-          '',
-        role: account.role || actor.role || '',
+        ...userPayload,
+        authToken: RoleGuard.createSignedSessionToken(userPayload),
       },
     });
   } catch (err) {

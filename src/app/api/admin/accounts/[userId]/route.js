@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import bcrypt from 'bcryptjs';
 import { createServerSupabase } from '../../../../../lib/supabase/server';
 import { createTableManagementContext, TableAccessError } from '../../../../../lib/tableside';
 
@@ -20,6 +21,114 @@ export async function PATCH(request, context) {
     const body = await request.json();
 
     const parsedActorUserId = Number(actor.userId);
+    const actorRole = normalizeRole(actor.role);
+    const isActorOwner = actorRole === 'Owner';
+    const supabase = await createServerSupabase();
+
+    // 0. Handle approve / reject password reset request without requiring actor password
+    if (
+      body.action === 'approve_password_reset' ||
+      body.action === 'reject_password_reset'
+    ) {
+      let { data: targetAccount, error: targetError } = await supabase
+        .from('tbl_AccountDetail')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (!targetAccount && !targetError) {
+        const fallback = await supabase
+          .from('tbl_AccountDetail')
+          .select('*')
+          .eq('staff_id', userId)
+          .maybeSingle();
+        targetAccount = fallback.data;
+        targetError = fallback.error;
+      }
+
+      if (targetError || !targetAccount) {
+        return NextResponse.json(
+          { message: 'Target staff account was not found.' },
+          { status: 404 }
+        );
+      }
+
+      const currentTargetRole = normalizeRole(targetAccount.role);
+      if (
+        (currentTargetRole === 'Admin' || currentTargetRole === 'Owner') &&
+        !isActorOwner
+      ) {
+        return NextResponse.json(
+          { message: 'Only the Owner can modify Admin or Owner accounts.' },
+          { status: 403 }
+        );
+      }
+
+      if (body.action === 'approve_password_reset') {
+        const { data: credRow, error: credErr } = await supabase
+          .from('tbl_UserCredentials')
+          .select('pending_password_hash')
+          .eq('user_id', targetAccount.user_id)
+          .maybeSingle();
+
+        if (credErr) {
+          console.error('Password reset lookup error:', credErr);
+          return NextResponse.json(
+            { message: 'Unable to process password reset request.' },
+            { status: 500 }
+          );
+        }
+
+        if (!credRow?.pending_password_hash) {
+          return NextResponse.json(
+            { message: 'No pending password change request for this user.' },
+            { status: 400 }
+          );
+        }
+
+        const { error: approveErr } = await supabase
+          .from('tbl_UserCredentials')
+          .update({
+            password_hash: credRow.pending_password_hash,
+            pending_password_hash: null,
+          })
+          .eq('user_id', targetAccount.user_id);
+
+        if (approveErr) {
+          console.error('Approve password reset error:', approveErr);
+          return NextResponse.json(
+            { message: 'Failed to approve password change request.' },
+            { status: 500 }
+          );
+        }
+
+        return NextResponse.json({
+          message: 'Password change request approved.',
+          user_id: targetAccount.user_id,
+          has_password_reset_request: false,
+        });
+      }
+
+      const { error: rejectErr } = await supabase
+        .from('tbl_UserCredentials')
+        .update({ pending_password_hash: null })
+        .eq('user_id', targetAccount.user_id);
+
+      if (rejectErr) {
+        console.error('Reject password reset error:', rejectErr);
+        return NextResponse.json(
+          { message: 'Failed to reject password change request.' },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({
+        message: 'Password change request rejected.',
+        user_id: targetAccount.user_id,
+        has_password_reset_request: false,
+      });
+    }
+
     const actorPassword = String(body.actorPassword || '');
 
     if (!actorPassword) {
@@ -29,23 +138,43 @@ export async function PATCH(request, context) {
       );
     }
 
-    const supabase = await createServerSupabase();
+    // 1. Verify acting user's password (bcrypt against tbl_UserCredentials, with RPC fallback for non-bcrypt hashes)
+    const { data: actorCred, error: actorCredError } = await supabase
+      .from('tbl_UserCredentials')
+      .select('password_hash')
+      .eq('user_id', parsedActorUserId)
+      .maybeSingle();
 
-    // 1. Verify acting user's password via RPC
-    const { data: pwCheck, error: pwCheckError } = await supabase.rpc(
-      'verify_user_password',
-      {
-        p_user_id: parsedActorUserId,
-        p_plain_password: actorPassword,
-      }
-    );
-
-    if (pwCheckError) {
-      console.error('Password verification RPC error:', pwCheckError);
+    if (actorCredError) {
+      console.error('Actor credential lookup error:', actorCredError);
       return NextResponse.json(
         { message: 'Password verification service is unavailable.' },
         { status: 500 }
       );
+    }
+
+    const storedHash = String(actorCred?.password_hash || '');
+    let pwCheck = false;
+
+    if (storedHash.startsWith('$2')) {
+      pwCheck = await bcrypt.compare(actorPassword, storedHash);
+    } else {
+      const { data: rpcCheck, error: pwCheckError } = await supabase.rpc(
+        'verify_user_password',
+        {
+          p_user_id: parsedActorUserId,
+          p_plain_password: actorPassword,
+        }
+      );
+
+      if (pwCheckError) {
+        console.error('Password verification RPC error:', pwCheckError);
+        return NextResponse.json(
+          { message: 'Password verification service is unavailable.' },
+          { status: 500 }
+        );
+      }
+      pwCheck = Boolean(rpcCheck);
     }
 
     if (!pwCheck) {
@@ -54,9 +183,6 @@ export async function PATCH(request, context) {
         { status: 401 }
       );
     }
-
-    const actorRole = normalizeRole(actor.role);
-    const isActorOwner = actorRole === 'Owner';
 
     // 2. Locate target account by user_id (fallback to staff_id)
     let { data: targetAccount, error: targetError } = await supabase

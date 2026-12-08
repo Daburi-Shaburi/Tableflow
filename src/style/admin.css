@@ -19,7 +19,7 @@
 /* ---------- SELECT & INPUT ---------- */
 .input, .select {
   width: 100%; min-height: 48px; padding: 10px 14px;
-  background: #fff8ee; color: var(--ink);
+  background-color: #fbf8f4; color: var(--ink);
   border: 1.5px solid var(--line); border-radius: var(--radius-sm);
   font-family: inherit; font-size: 0.95rem; font-weight: 500;
   box-shadow: 0 2px 6px rgba(90, 29, 22, 0.06);
@@ -42,20 +42,22 @@
 .table-wrap { overflow-x: auto; }
 .staff-table { width: 100%; border-collapse: collapse; min-width: 760px; }
 .staff-table thead th {
-  padding: 16px 20px; background: var(--brand); color: #fff;
-  font-size: 0.95rem; font-weight: 600; text-align: left; letter-spacing: 0.2px; white-space: nowrap;
+  padding: 15px 20px; background: var(--brand); color: #fff;
+  font-size: 0.92rem; font-weight: 600; text-align: left; letter-spacing: 0.2px; white-space: nowrap;
 }
 .staff-table tbody tr { border-bottom: 1px solid var(--line); transition: background-color 0.15s; }
 .staff-table tbody tr:last-child { border-bottom: none; }
 .staff-table tbody tr:hover { background: #fcf6ef; }
 .staff-table tbody tr.staff-row--inactive { background: #f6c8c3; color: #5c140e; }
 .staff-table tbody tr.staff-row--inactive:hover { background: #efb5ae; }
+.staff-table tbody tr.staff-row--reset { background: #fef9c3; }
+.staff-table tbody tr.staff-row--reset:hover { background: #fef08a; }
 .staff-table tbody tr.staff-row--inactive .cell-name,
 .staff-table tbody tr.staff-row--inactive td { color: #5c140e; }
 .staff-table td { padding: 14px 20px; font-size: 0.95rem; color: var(--ink); vertical-align: middle; }
 .staff-table .cell-name { font-weight: 600; color: var(--brand-dark); }
 .staff-table .cell-email { color: var(--muted); word-break: break-word; }
-.staff-table .col-actions { width: 230px; text-align: left; }
+.staff-table .col-actions { width: 1px; text-align: left; white-space: nowrap; }
 
 .role-badge {
   display: inline-flex; align-items: center; justify-content: center;
@@ -76,7 +78,7 @@
   font-size: 0.72rem; font-weight: 700; letter-spacing: 0.3px; text-transform: uppercase;
 }
 
-.row-actions { display: inline-flex; align-items: center; gap: 8px; }
+.row-actions { display: inline-flex; align-items: center; flex-wrap: nowrap; width: max-content; gap: 8px; }
 .action-btn {
   height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   border: none; border-radius: 10px; color: #fff; font-family: inherit; font-size: 0.86rem; font-weight: 600;
@@ -98,11 +100,12 @@
 .admin-page .input-wrap:focus-within { border: none; box-shadow: none; }
 .admin-page .input, .admin-page .select {
   width: 100%; min-height: 48px; padding: 10px 14px;
-  background: #fff8ee; color: var(--ink);
-  border: 1.5px solid var(--line); border-radius: var(--radius-sm);
+  background-color: #fbf8f4; color: var(--ink);
+  border: 1.5px solid var(--line); border-radius: 14px;
 }
 .admin-page .input.has-icon, .admin-page .select.has-icon { padding-left: 48px; }
 .admin-page .select--filter { width: 200px; min-height: 44px; }
+.admin-page #modal-view-staff { max-width: 520px; }
 .admin-page #modal-edit-staff, .admin-page #modal-deactivate-staff { max-width: 460px; }
 .admin-page #modal-edit-staff .modal-body--form,
 .admin-page #modal-deactivate-staff .modal-body--form {
@@ -122,7 +125,7 @@
 .table-empty .empty-state { padding: 40px 8px; }
 
 /* ---------- REGISTER FORM ---------- */
-.form-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 22px 20px; }
+.form-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px 18px; align-items: start; }
 .field { display: flex; flex-direction: column; gap: 8px; }
 .field > label { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 600; color: var(--brand-dark); }
 .field > label .icon { width: 17px; height: 17px; color: var(--brand); }
@@ -212,7 +215,7 @@
 }
 
 /* ---------- REGISTER FORM: CATEGORIZED ---------- */
-.form-section + .form-section { margin-top: 28px; padding-top: 28px; border-top: 1px solid var(--line); }
+.form-section + .form-section { margin-top: 26px; padding-top: 26px; border-top: 1px solid var(--line); }
 .form-section-title {
   display: flex; align-items: center; gap: 10px; margin-bottom: 18px;
   font-size: 0.9rem; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: var(--brand-dark);
@@ -230,7 +233,7 @@
   width: 20px; height: 20px; color: var(--brand); pointer-events: none;
 }
 #register-form .input, #register-form .select {
-  min-height: 52px; border-radius: 14px; background-color: #fbf8f4; border-color: var(--line);
+  min-height: 50px; border-radius: 14px; background-color: #fbf8f4; border-color: var(--line);
 }
 #register-form .input:focus, #register-form .select:focus { background-color: #fff; }
 #register-form .select:disabled { background-color: #f3ece4; color: #7a6b63; cursor: not-allowed; opacity: 0.85; }

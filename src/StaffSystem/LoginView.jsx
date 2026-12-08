@@ -7,20 +7,84 @@ export default function LoginView({ onLoginSuccess }) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotSentOpen, setForgotSentOpen] = useState(false);
+  const [forgotUsername, setForgotUsername] = useState('');
+  const [forgotNewPassword, setForgotNewPassword] = useState('');
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [forgotError, setForgotError] = useState('');
+  const [forgotSuccess, setForgotSuccess] = useState('');
+  const [submittingForgot, setSubmittingForgot] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({ username: '', password: '' });
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!forgotOpen) return;
+    if (!forgotOpen && !forgotSentOpen) return;
     function handleKeyDown(e) {
       if (e.key === 'Escape') {
-        setForgotOpen(false);
+        if (forgotOpen && !submittingForgot) {
+          setForgotOpen(false);
+        }
+        if (forgotSentOpen) {
+          setForgotSentOpen(false);
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [forgotOpen]);
+  }, [forgotOpen, forgotSentOpen, submittingForgot]);
+
+  function openForgotModal() {
+    setForgotUsername('');
+    setForgotNewPassword('');
+    setShowForgotPassword(false);
+    setForgotError('');
+    setForgotSuccess('');
+    setForgotOpen(true);
+  }
+
+  async function handleForgotSubmit(e) {
+    e.preventDefault();
+    if (submittingForgot) return;
+
+    const cleanUsername = forgotUsername.trim();
+    if (!cleanUsername) {
+      setForgotError('Please enter your username.');
+      return;
+    }
+    if (!forgotNewPassword || forgotNewPassword.length < 8) {
+      setForgotError('New password must be at least 8 characters long.');
+      return;
+    }
+
+    setForgotError('');
+    setForgotSuccess('');
+    setSubmittingForgot(true);
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: cleanUsername,
+          newPassword: forgotNewPassword,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setForgotError(data.message || 'Unable to submit password change request.');
+        return;
+      }
+      setForgotUsername('');
+      setForgotNewPassword('');
+      setShowForgotPassword(false);
+      setForgotOpen(false);
+      setForgotSentOpen(true);
+    } catch {
+      setForgotError('Network error while submitting password change request.');
+    } finally {
+      setSubmittingForgot(false);
+    }
+  }
 
   function handleUsernameChange(e) {
     const val = e.target.value;
@@ -209,7 +273,7 @@ export default function LoginView({ onLoginSuccess }) {
                 type="button"
                 className="link-button"
                 id="forgot-button"
-                onClick={() => setForgotOpen(true)}
+                onClick={openForgotModal}
               >
                 Forgot Password?
               </button>
@@ -255,7 +319,7 @@ export default function LoginView({ onLoginSuccess }) {
           className="modal-overlay"
           id="forgot-overlay"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setForgotOpen(false);
+            if (e.target === e.currentTarget && !submittingForgot) setForgotOpen(false);
           }}
         >
           <section
@@ -264,24 +328,158 @@ export default function LoginView({ onLoginSuccess }) {
             aria-modal="true"
             aria-labelledby="forgot-title"
           >
-            <div className="modal-bar" />
+            <div className="modal-body" style={{ textAlign: 'left' }}>
+              <div style={{ textAlign: 'center', marginBottom: '12px' }}>
+                <svg className="icon icon--huge" aria-hidden="true">
+                  <use href="#icon-lock" />
+                </svg>
+                <h2 className="modal-title" id="forgot-title">
+                  Forgot Password?
+                </h2>
+                <p className="modal-text" style={{ marginBottom: 0 }}>
+                  Enter your username and desired new password to send a reset request to the Admin or Owner.
+                </p>
+              </div>
+
+              <form onSubmit={handleForgotSubmit} style={{ display: 'grid', gap: '12px' }} noValidate>
+                <div className="field">
+                  <label className="field-label" htmlFor="forgot-username">Username</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon" aria-hidden="true">
+                      <use href="#icon-user" />
+                    </svg>
+                    <input
+                      id="forgot-username"
+                      type="text"
+                      className="input"
+                      placeholder="Enter your username"
+                      autoComplete="username"
+                      autoFocus
+                      value={forgotUsername}
+                      disabled={submittingForgot}
+                      onChange={(e) => {
+                        setForgotUsername(e.target.value);
+                        if (forgotError) setForgotError('');
+                        if (forgotSuccess) setForgotSuccess('');
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label className="field-label" htmlFor="forgot-new-password">New Password</label>
+                  <div className="input-wrap">
+                    <svg className="icon input-icon" aria-hidden="true">
+                      <use href="#icon-lock" />
+                    </svg>
+                    <input
+                      id="forgot-new-password"
+                      type={showForgotPassword ? 'text' : 'password'}
+                      className="input input--with-button"
+                      placeholder="Minimum 8 characters"
+                      autoComplete="new-password"
+                      value={forgotNewPassword}
+                      disabled={submittingForgot}
+                      onChange={(e) => {
+                        setForgotNewPassword(e.target.value);
+                        if (!e.target.value && showForgotPassword) setShowForgotPassword(false);
+                        if (forgotError) setForgotError('');
+                        if (forgotSuccess) setForgotSuccess('');
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className={`show-password-button ${forgotNewPassword ? 'show-password-button--visible' : ''}`.trim()}
+                      aria-label={showForgotPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showForgotPassword}
+                      tabIndex={forgotNewPassword ? 0 : -1}
+                      onClick={() => setShowForgotPassword((prev) => !prev)}
+                    >
+                      <svg className="icon" aria-hidden="true">
+                        <use href={showForgotPassword ? '#icon-eye-off' : '#icon-eye'} />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                {forgotError && (
+                  <p className="form-error" role="alert" style={{ margin: 0 }}>
+                    {forgotError}
+                  </p>
+                )}
+
+                {forgotSuccess && (
+                  <p
+                    role="status"
+                    style={{
+                      margin: 0,
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      background: '#edf7ed',
+                      border: '1px solid #b7dfb9',
+                      color: '#1b5e20',
+                      fontSize: '0.88rem',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {forgotSuccess}
+                  </p>
+                )}
+
+                <div className="modal-buttons" style={{ marginTop: '4px' }}>
+                  <button
+                    type="button"
+                    className="button button--outline"
+                    disabled={submittingForgot}
+                    onClick={() => setForgotOpen(false)}
+                  >
+                    {forgotSuccess ? 'Close' : 'Cancel'}
+                  </button>
+                  <button
+                    type="submit"
+                    className="button button--primary"
+                    id="forgot-ok-button"
+                    disabled={submittingForgot}
+                  >
+                    {submittingForgot ? 'Sending...' : 'Confirm'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {forgotSentOpen && (
+        <div
+          className="modal-overlay"
+          id="forgot-sent-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setForgotSentOpen(false);
+          }}
+        >
+          <section
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="forgot-sent-title"
+          >
             <div className="modal-body">
               <svg className="icon icon--huge" aria-hidden="true">
                 <use href="#icon-info" />
               </svg>
-              <h2 className="modal-title" id="forgot-title">
-                Forgot Password?
+              <h2 className="modal-title" id="forgot-sent-title">
+                Request Sent
               </h2>
               <p className="modal-text">
-                Please contact the Administrator to reset your password.
+                Please contact and notify an admin or owner that you have requested a password change.
               </p>
               <div className="modal-buttons">
                 <button
                   type="button"
                   className="button button--primary"
-                  id="forgot-ok-button"
                   autoFocus
-                  onClick={() => setForgotOpen(false)}
+                  onClick={() => setForgotSentOpen(false)}
                 >
                   OK
                 </button>

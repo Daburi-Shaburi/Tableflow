@@ -131,6 +131,7 @@ export default function StaffAccountsView({
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [accountsError, setAccountsError] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
   const [regForm, setRegForm] = useState(INITIAL_REG_FORM);
@@ -154,9 +155,16 @@ export default function StaffAccountsView({
   const [regError, setRegError] = useState('');
   const [regSuccess, setRegSuccess] = useState('');
   const [verificationBanner, setVerificationBanner] = useState(null);
+
+  useEffect(() => {
+    if (!regSuccess) return undefined;
+    const timerId = setTimeout(() => setRegSuccess(''), 5000);
+    return () => clearTimeout(timerId);
+  }, [regSuccess]);
   const [resendingUserId, setResendingUserId] = useState(null);
   const [submittingReg, setSubmittingReg] = useState(false);
 
+  const [viewingAccount, setViewingAccount] = useState(null);
   const [editingAccount, setEditingAccount] = useState(null);
   const [statusAccount, setStatusAccount] = useState(null); // { account, action: 'deactivate' | 'reactivate' }
   const [statusPassword, setStatusPassword] = useState('');
@@ -167,6 +175,7 @@ export default function StaffAccountsView({
   const [showEditPassword, setShowEditPassword] = useState(false);
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [processingPasswordRequest, setProcessingPasswordRequest] = useState(false);
 
   const authHeaders = useMemo(() => buildStaffAuthHeaders(user), [user]);
 
@@ -346,9 +355,11 @@ export default function StaffAccountsView({
   }
 
   useEffect(() => {
-    if (!isVisible) return;
+    if (!isVisible) return undefined;
     let ignore = false;
-    async function init() {
+
+    async function refreshAccounts({ initial = false } = {}) {
+      if (!initial && typeof document !== 'undefined' && document.hidden) return;
       try {
         const res = await fetch('/api/admin/accounts', {
           headers: authHeaders,
@@ -357,28 +368,56 @@ export default function StaffAccountsView({
         const data = await res.json();
         if (ignore) return;
         if (!res.ok) {
-          setAccountsError(data.message || 'Failed to load staff accounts.');
-          setAccounts([]);
+          if (initial) {
+            setAccountsError(data.message || 'Failed to load staff accounts.');
+            setAccounts([]);
+          }
           return;
         }
+        const nextList = Array.isArray(data.accounts) ? data.accounts : [];
         setAccountsError('');
-        setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
+        setAccounts(nextList);
+        setEditingAccount((prev) => {
+          if (!prev) return prev;
+          const prevId = prev.user_id ?? prev.staff_id;
+          const matched = nextList.find((acc) => (acc.user_id ?? acc.staff_id) === prevId);
+          return matched ? { ...prev, ...matched } : prev;
+        });
       } catch {
-        if (!ignore) setAccountsError('Unable to reach server for staff accounts.');
+        if (!ignore && initial) {
+          setAccountsError('Unable to reach server for staff accounts.');
+        }
       } finally {
-        if (!ignore) setLoadingAccounts(false);
+        if (!ignore && initial) setLoadingAccounts(false);
       }
     }
-    init();
+
+    refreshAccounts({ initial: true });
+    const intervalId = setInterval(() => {
+      refreshAccounts({ initial: false });
+    }, 3000);
+
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        refreshAccounts({ initial: false });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
     return () => {
       ignore = true;
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [isVisible, authHeaders]);
 
   useEffect(() => {
-    if (!editingAccount && !statusAccount) return;
+    if (!viewingAccount && !editingAccount && !statusAccount) return;
     function handleKeyDown(e) {
       if (e.key === 'Escape') {
+        if (viewingAccount) {
+          setViewingAccount(null);
+        }
         if (editingAccount && !savingEdit) {
           setEditingAccount(null);
         }
@@ -389,24 +428,43 @@ export default function StaffAccountsView({
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [editingAccount, statusAccount, savingEdit, savingStatus]);
+  }, [viewingAccount, editingAccount, statusAccount, savingEdit, savingStatus]);
 
   const filteredAccounts = useMemo(() => {
-  const base =
-    roleFilter === 'all'
-      ? accounts
-      : accounts.filter(
-          (acc) =>
-            String(acc.role || '').trim().toLowerCase() ===
-            roleFilter.toLowerCase()
-        );
+    const q = searchQuery.trim().toLowerCase();
+    const roleFiltered =
+      roleFilter === 'all'
+        ? accounts
+        : accounts.filter(
+            (acc) =>
+              String(acc.role || '').trim().toLowerCase() ===
+              roleFilter.toLowerCase()
+          );
 
-      return [...base].sort((a, b) => {
-        const aInactive = a.is_active === false ? 1 : 0;
-        const bInactive = b.is_active === false ? 1 : 0;
-         return aInactive - bInactive;
+    const base = !q
+      ? roleFiltered
+      : roleFiltered.filter((acc) => {
+          const fullName = getFullName(acc).toLowerCase();
+          const mobile = String(getMobileNumber(acc) || '').toLowerCase();
+          const email = String(getEmail(acc) || '').toLowerCase();
+          const role = String(acc.role || '').toLowerCase();
+          return (
+            fullName.includes(q) ||
+            mobile.includes(q) ||
+            email.includes(q) ||
+            role.includes(q)
+          );
+        });
+
+    return [...base].sort((a, b) => {
+      const aReset = a.has_password_reset_request ? 1 : 0;
+      const bReset = b.has_password_reset_request ? 1 : 0;
+      if (aReset !== bReset) return bReset - aReset;
+      const aInactive = a.is_active === false ? 1 : 0;
+      const bInactive = b.is_active === false ? 1 : 0;
+      return aInactive - bInactive;
     });
-  }, [accounts, roleFilter]);
+  }, [accounts, roleFilter, searchQuery]);
 
   const totalPages = Math.max(
     1,
@@ -568,6 +626,7 @@ export default function StaffAccountsView({
           civilStatus: regForm.civilStatus.trim(),
           nationality: regForm.nationality.trim(),
           address: composedAddress,
+          zipCode: regForm.zipCode.trim(),
           email: regForm.email.trim(),
           mobile: regForm.mobile.trim(),
           role,
@@ -708,6 +767,46 @@ export default function StaffAccountsView({
     }
   }
 
+  async function handlePasswordResetDecision(action) {
+    if (!editingAccount || processingPasswordRequest || savingEdit) return;
+    const targetId = editingAccount.user_id ?? editingAccount.staff_id;
+    setProcessingPasswordRequest(true);
+    setEditError('');
+    try {
+      const res = await fetch(`/api/admin/accounts/${targetId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setEditError(data.message || 'Unable to process password change request.');
+        return;
+      }
+
+      setEditingAccount((prev) =>
+        prev ? { ...prev, has_password_reset_request: false } : prev
+      );
+      setAccounts((prev) =>
+        prev.map((item) =>
+          (item.user_id ?? item.staff_id) === targetId
+            ? { ...item, has_password_reset_request: false }
+            : item
+        )
+      );
+      setRegSuccess(
+        data.message ||
+          (action === 'approve_password_reset'
+            ? 'Password change request approved.'
+            : 'Password change request rejected.')
+      );
+    } catch {
+      setEditError('Network error while processing password change request.');
+    } finally {
+      setProcessingPasswordRequest(false);
+    }
+  }
+
   function openStatusModal(acc, action) {
     if (isProtectedOwnerAccount(acc)) return;
     setStatusError('');
@@ -794,7 +893,7 @@ export default function StaffAccountsView({
               <svg className="icon">
                 <use href="#icon-filter" />
               </svg>
-              <span>Filter by Role</span>
+              <span>Filter by</span>
             </label>
             <select
               className="select select--filter"
@@ -813,6 +912,24 @@ export default function StaffAccountsView({
               <option value="Owner">Owner</option>
               <option value="Admin">Admin</option>
             </select>
+            <div className="input-wrap" style={{ width: '210px' }}>
+              <svg className="icon input-icon">
+                <use href="#icon-search" />
+              </svg>
+              <input
+                type="search"
+                id="staff-search"
+                className="input has-icon"
+                placeholder="Search staff..."
+                aria-label="Search staff accounts"
+                style={{ minHeight: '44px' }}
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
+              />
+            </div>
             <button
               type="button"
               className="button button--primary button--small"
@@ -831,68 +948,82 @@ export default function StaffAccountsView({
           </div>
         </div>
 
-        <section className="panel panel--flush">
-          {regSuccess && (
-            <p
-              className="form-success"
-              role="status"
-              style={{ margin: '12px 16px' }}
-            >
-              {regSuccess}
-            </p>
-          )}
-          {verificationBanner && (
-            <div
-              role="status"
-              style={{
-                margin: '12px 16px',
-                padding: '12px 14px',
-                borderRadius: '10px',
-                border: '1px solid #ebd6c8',
-                background: '#fcf6ef',
-                fontSize: '0.88rem',
-                color: '#4a1b12',
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '10px',
-              }}
-            >
-              <div style={{ minWidth: 0, flex: '1 1 260px' }}>
-                <strong>
-                  {verificationBanner.otpSent
-                    ? `OTP sent to ${verificationBanner.mobile}.`
-                    : `Verification page (${verificationBanner.mobile}):`}
-                </strong>{' '}
-                Staff can enter their 6-digit OTP at{' '}
+        {regSuccess && (
+          <p
+            className="form-success"
+            role="status"
+            style={{ margin: '0 0 12px' }}
+          >
+            {regSuccess}
+          </p>
+        )}
+        {verificationBanner && (
+          <div
+            role="status"
+            style={{
+              margin: '0 0 12px',
+              padding: '14px 16px',
+              borderRadius: '12px',
+              border: '1px solid #ebd6c8',
+              background: '#fcf6ef',
+              fontSize: '0.88rem',
+              color: '#4a1b12',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: '12px',
+            }}
+          >
+            <div style={{ minWidth: 0, flex: '1 1 280px' }}>
+              <div style={{ fontWeight: 700, marginBottom: '6px' }}>
+                {verificationBanner.otpSent
+                  ? `SMS Sent (Preview) — To: ${verificationBanner.mobile}`
+                  : `Verification Link (Preview) — To: ${verificationBanner.mobile}`}
+              </div>
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  background: '#fffdf9',
+                  border: '1px dashed #d9c6b4',
+                  lineHeight: 1.5,
+                }}
+              >
+                Your verification code is <strong>222222</strong>. Enter your OTP at{' '}
                 <a
                   href={verificationBanner.url}
                   target="_blank"
                   rel="noreferrer"
-                  style={{ color: '#9b3d28', wordBreak: 'break-all' }}
+                  style={{ color: '#9b3d28', fontWeight: 600, wordBreak: 'break-all' }}
                 >
-                  {verificationBanner.url}
-                </a>
+                  {typeof window !== 'undefined'
+                    ? `${window.location.origin}${verificationBanner.url}`
+                    : verificationBanner.url}
+                </a>{' '}
+                to verify your account
               </div>
-              <button
-                type="button"
-                className="button button--outline button--small"
-                onClick={() => setVerificationBanner(null)}
-              >
-                Dismiss
-              </button>
             </div>
-          )}
-          {accountsError && (
-            <p
-              className="form-error"
-              role="alert"
-              style={{ margin: '12px 16px' }}
+            <button
+              type="button"
+              className="button button--outline button--small"
+              onClick={() => setVerificationBanner(null)}
             >
-              {accountsError}
-            </p>
-          )}
+              Dismiss
+            </button>
+          </div>
+        )}
+        {accountsError && (
+          <p
+            className="form-error"
+            role="alert"
+            style={{ margin: '0 0 12px' }}
+          >
+            {accountsError}
+          </p>
+        )}
+
+        <section className="panel panel--flush">
           <div className="table-wrap">
             <table className="staff-table">
               <thead>
@@ -917,7 +1048,9 @@ export default function StaffAccountsView({
                   paginatedAccounts.map((acc, index) => (
                     <tr
                       key={acc.staff_id ?? acc.user_id ?? index}
-                      className={acc.is_active === false ? 'staff-row--inactive' : ''}
+                      className={`${acc.is_active === false ? 'staff-row--inactive' : ''} ${
+                        acc.has_password_reset_request ? 'staff-row--reset' : ''
+                      }`.trim()}
                     >
                       <td className="cell-name" data-label="Name">
                         {getFullName(acc)}
@@ -953,6 +1086,18 @@ export default function StaffAccountsView({
                                   : 'Resend OTP'}
                               </button>
                             )}
+                          <button
+                            type="button"
+                            className="button button--outline button--small"
+                            title={`View details for ${getFullName(acc)}`}
+                            aria-label={`View details for ${getFullName(acc)}`}
+                            style={{ paddingInline: '8px' }}
+                            onClick={() => setViewingAccount(acc)}
+                          >
+                            <svg className="icon">
+                              <use href="#icon-eye" />
+                            </svg>
+                          </button>
                           <button
                             type="button"
                             className="button button--primary button--small"
@@ -1813,6 +1958,136 @@ export default function StaffAccountsView({
         </section>
       </div>
 
+      {/* VIEW STAFF DETAILS POP-UP MODAL */}
+      {viewingAccount && (
+        <div
+          className="modal-overlay"
+          id="modal-overlay-view-staff"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setViewingAccount(null);
+            }
+          }}
+        >
+          <section
+            className="modal"
+            id="modal-view-staff"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="view-modal-title"
+          >
+            <div className="modal-bar">
+              <svg className="icon">
+                <use href="#icon-eye" />
+              </svg>
+              <span id="view-modal-title">Staff Account Details</span>
+              <button
+                type="button"
+                className="modal-x"
+                aria-label="Close modal"
+                onClick={() => setViewingAccount(null)}
+              >
+                <svg className="icon">
+                  <use href="#icon-close" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="modal-body modal-body--form">
+              <div className="item-summary">
+                <span className="item-summary-icon">
+                  <svg className="icon">
+                    <use href="#icon-user" />
+                  </svg>
+                </span>
+                <div className="item-summary-main">
+                  <p className="item-summary-name">{getFullName(viewingAccount)}</p>
+                  <p className="item-summary-sub">
+                    {viewingAccount.role || '—'} •{' '}
+                    {viewingAccount.is_active === false ? 'Inactive' : 'Active'} •{' '}
+                    {viewingAccount.verification_status || 'Unverified'}
+                  </p>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: '10px 16px',
+                  fontSize: '0.88rem',
+                  textAlign: 'left',
+                }}
+              >
+                <div>
+                  <div style={{ color: '#7a6b63', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase' }}>
+                    Mobile Number
+                  </div>
+                  <div>{getMobileNumber(viewingAccount)}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#7a6b63', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase' }}>
+                    Email
+                  </div>
+                  <div style={{ wordBreak: 'break-word' }}>{getEmail(viewingAccount)}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#7a6b63', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase' }}>
+                    Birthday
+                  </div>
+                  <div>
+                    {viewingAccount.birthday || '—'}
+                    {viewingAccount.birthday && calculateAge(viewingAccount.birthday)
+                      ? ` (${calculateAge(viewingAccount.birthday)} yrs)`
+                      : ''}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: '#7a6b63', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase' }}>
+                    Sex
+                  </div>
+                  <div>{viewingAccount.sex || '—'}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#7a6b63', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase' }}>
+                    Civil Status
+                  </div>
+                  <div>{viewingAccount.civil_status || '—'}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#7a6b63', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase' }}>
+                    Nationality
+                  </div>
+                  <div>{viewingAccount.nationality || '—'}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#7a6b63', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase' }}>
+                    ZIP Code
+                  </div>
+                  <div>{viewingAccount.zip_code || '—'}</div>
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <div style={{ color: '#7a6b63', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase' }}>
+                    Address
+                  </div>
+                  <div>{viewingAccount.address || '—'}</div>
+                </div>
+              </div>
+
+              <div className="modal-buttons">
+                <button
+                  type="button"
+                  className="button button--primary"
+                  onClick={() => setViewingAccount(null)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
       {/* EDIT ROLE POP-UP MODAL (Policies #2 & #4: role-only, read-only profile details) */}
       {editingAccount && (
         <div
@@ -1869,6 +2144,44 @@ export default function StaffAccountsView({
                   </p>
                 </div>
               </div>
+
+              {editingAccount.has_password_reset_request && (
+                <div
+                  role="status"
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: '10px',
+                    background: '#fef9c3',
+                    border: '1px solid #facc15',
+                    color: '#713f12',
+                    display: 'grid',
+                    gap: '10px',
+                    fontSize: '0.88rem',
+                  }}
+                >
+                  <div style={{ fontWeight: 600 }}>
+                    User is requesting to change password. Approve request?
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="button button--primary button--small"
+                      disabled={processingPasswordRequest || savingEdit}
+                      onClick={() => handlePasswordResetDecision('approve_password_reset')}
+                    >
+                      {processingPasswordRequest ? 'Processing...' : 'Approve'}
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--outline button--small"
+                      disabled={processingPasswordRequest || savingEdit}
+                      onClick={() => handlePasswordResetDecision('reject_password_reset')}
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="field field--left">
                 <label htmlFor="edit-role">Role</label>

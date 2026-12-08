@@ -138,7 +138,7 @@ function VerifyAccountContent() {
                 type="text"
                 inputMode="numeric"
                 maxLength={6}
-                placeholder="123456"
+                placeholder="------"
                 value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/[^\d]/g, '').slice(0, 6))}
                 style={{

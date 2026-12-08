@@ -49,30 +49,54 @@ export default function StaffPage() {
     document.title = ROLE_TAB_TITLES[key] || `${currentUser.role || 'Staff'} | UNLTD199`;
   }, [currentUser]);
 
-  // Restore per-tab staff login from sessionStorage after hydration
+  // Restore staff login from per-tab sessionStorage or HttpOnly session cookie after hydration
   useEffect(() => {
     let ignore = false;
     async function restoreSession() {
       try {
-        const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed?.authToken) {
-            const res = await fetch('/api/auth/me', {
-              headers: { Authorization: `Bearer ${parsed.authToken}` },
-              cache: 'no-store',
-            });
-            if (!ignore && res.ok) {
-              const data = await res.json().catch(() => ({}));
-              setCurrentUser({
-                ...parsed,
-                ...(data?.user || {}),
-                authToken: parsed.authToken,
-              });
-            } else if (!ignore) {
-              window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+        let parsed = null;
+        try {
+          const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+          parsed = raw ? JSON.parse(raw) : null;
+        } catch {
+          parsed = null;
+        }
+
+        const headers = {};
+        if (parsed?.authToken) {
+          headers['Authorization'] = `Bearer ${parsed.authToken}`;
+        }
+
+        const res = await fetch('/api/auth/me', {
+          headers,
+          credentials: 'include',
+          cache: 'no-store',
+        });
+
+        if (!ignore && res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (data?.user) {
+            const restored = {
+              ...(parsed || {}),
+              ...data.user,
+              authToken: data.user.authToken || parsed?.authToken || '',
+            };
+            try {
+              window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(restored));
+            } catch {
+              // Ignore storage quota errors
             }
+            setCurrentUser(restored);
           }
+        } else if (!ignore && (res.status === 401 || res.status === 403 || res.status === 404)) {
+          try {
+            window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+          } catch {
+            // Ignore storage errors
+          }
+        } else if (!ignore && parsed?.authToken && parsed?.role) {
+          // Transient server/network issue: keep existing tab session instead of kicking back to login
+          setCurrentUser(parsed);
         }
       } catch {
         // Ignore storage / network errors

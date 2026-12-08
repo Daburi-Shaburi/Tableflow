@@ -51,12 +51,27 @@ export async function GET(request) {
 
     let statusByUserId = new Map();
     let verificationByUserId = new Map();
+    let passwordResetByUserId = new Map();
 
     if (userIds.length > 0) {
-      const { data: creds, error: credError } = await supabase
+      let credRes = await supabase
         .from('tbl_UserCredentials')
-        .select('user_id, is_active, verification_status')
+        .select('user_id, is_active, verification_status, pending_password_hash')
         .in('user_id', userIds);
+
+      if (
+        credRes.error &&
+        (credRes.error.code === '42703' ||
+          credRes.error.code === 'PGRST204' ||
+          String(credRes.error.message || '').toLowerCase().includes('pending_password_hash'))
+      ) {
+        credRes = await supabase
+          .from('tbl_UserCredentials')
+          .select('user_id, is_active, verification_status')
+          .in('user_id', userIds);
+      }
+
+      const { data: creds, error: credError } = credRes;
 
       if (credError) {
         console.error('GET /api/admin/accounts credentials lookup error:', credError);
@@ -66,6 +81,9 @@ export async function GET(request) {
         );
         verificationByUserId = new Map(
           creds.map((c) => [String(c.user_id), c.verification_status || 'Unverified'])
+        );
+        passwordResetByUserId = new Map(
+          creds.map((c) => [String(c.user_id), Boolean(c.pending_password_hash)])
         );
       }
     }
@@ -78,6 +96,9 @@ export async function GET(request) {
       verification_status: verificationByUserId.has(String(acc.user_id))
         ? verificationByUserId.get(String(acc.user_id))
         : 'Unverified',
+      has_password_reset_request: passwordResetByUserId.has(String(acc.user_id))
+        ? passwordResetByUserId.get(String(acc.user_id))
+        : false,
     }));
 
     return NextResponse.json({ accounts: enriched });
@@ -113,6 +134,7 @@ export async function POST(request) {
     const nationality = String(body.nationality || '').trim();
     const civilStatus = String(body.civilStatus || '').trim();
     const address = String(body.address || '').trim();
+    const zipCode = String(body.zipCode || '').trim();
     const email = String(body.email || '').trim();
     const mobile = String(body.mobile || '').trim();
     const role = String(body.role || '').trim();
@@ -137,6 +159,13 @@ export async function POST(request) {
           message:
             'First Name, Last Name, Birthday, Sex, Nationality, Civil Status, Address, Mobile Number, Role, Username, and Password are required.',
         },
+        { status: 400 }
+      );
+    }
+
+    if (zipCode && !/^\d{4}$/.test(zipCode)) {
+      return NextResponse.json(
+        { message: 'Please enter a valid 4-digit Philippine ZIP code.' },
         { status: 400 }
       );
     }
@@ -247,6 +276,7 @@ export async function POST(request) {
       sex,
       nationality,
       civil_status: civilStatus,
+      zip_code: zipCode || null,
     };
 
     let detailInsertRes = await supabase
@@ -255,12 +285,12 @@ export async function POST(request) {
       .select('*')
       .single();
 
-    // Graceful fallback if sex / nationality / civil_status columns have not been migrated in Supabase yet
+    // Graceful fallback if sex / nationality / civil_status / zip_code columns have not been migrated in Supabase yet
     if (
       detailInsertRes.error &&
       (detailInsertRes.error.code === '42703' ||
         detailInsertRes.error.code === 'PGRST204' ||
-        /sex|nationality|civil_status/i.test(String(detailInsertRes.error.message || '')))
+        /sex|nationality|civil_status|zip_code/i.test(String(detailInsertRes.error.message || '')))
     ) {
       detailInsertRes = await supabase
         .from('tbl_AccountDetail')

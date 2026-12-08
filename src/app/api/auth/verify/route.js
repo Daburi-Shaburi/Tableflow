@@ -26,16 +26,18 @@ export async function POST(request) {
       );
     }
 
-    const supabase = createServerSupabase();
+    const authSupabase = createServerSupabase();
 
-    // 1. Verify OTP with Supabase Phone Auth
-    const otpCheck = await verifySupabasePhoneOtp(supabase, e164Phone, otp);
+    // 1. Verify OTP with Supabase Phone Auth (use a separate client so verifyOtp doesn't override the service-role header)
+    const otpCheck = await verifySupabasePhoneOtp(authSupabase, e164Phone, otp);
     if (!otpCheck.verified) {
       return NextResponse.json(
         { message: otpCheck.error || 'Invalid or expired OTP code.' },
         { status: 400 }
       );
     }
+
+    const supabase = createServerSupabase();
 
     // 2. Find matching staff account(s) by mobile_number
     const { data: details, error: detailErr } = await supabase

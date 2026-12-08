@@ -5,7 +5,7 @@
 /* ---------- layout bits ---------- */
 .page-head { flex-wrap: wrap; }
 .page-head-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-.panel--flush { padding: 0; overflow: hidden; }
+.panel.panel--flush, .panel--flush { padding: 0; overflow: hidden; }
 .panel--spaced { margin-top: 20px; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .panel-head--pad { padding: 18px 20px; margin-bottom: 0; border-bottom: 1px solid var(--line); }
@@ -336,7 +336,7 @@
   word-break: break-word;
 }
 .owner-page .staff-table .col-actions {
-  width: 230px;
+  width: 1px;
   text-align: left;
   white-space: nowrap;
 }
@@ -346,6 +346,12 @@
 }
 .owner-page .staff-table tbody tr.staff-row--inactive:hover {
   background: #f4cfc9;
+}
+.owner-page .staff-table tbody tr.staff-row--reset {
+  background: #fef9c3;
+}
+.owner-page .staff-table tbody tr.staff-row--reset:hover {
+  background: #fef08a;
 }
 .owner-page .staff-table tbody tr.staff-row--inactive .cell-name,
 .owner-page .staff-table tbody tr.staff-row--inactive td {
@@ -391,6 +397,8 @@
 .owner-page .row-actions {
   display: inline-flex;
   align-items: center;
+  flex-wrap: nowrap;
+  width: max-content;
   gap: 8px;
 }
 .owner-page .action-btn {
@@ -491,7 +499,39 @@
 }
 .owner-page .field--third { grid-column: span 2; }
 .owner-page .field--half { grid-column: span 3; }
+.owner-page .field--two-thirds { grid-column: span 4; }
+.owner-page .field--full { grid-column: span 6; }
 .owner-page .field--sixth { grid-column: span 1; }
+.owner-page .label-hint { font-weight: 500; font-size: 0.78rem; color: var(--muted); }
+
+.owner-page .address-preview-box {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #fcf6ef;
+  border: 1.5px dashed #d8beaa;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.owner-page .address-preview-label {
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--brand);
+}
+.owner-page .address-preview-value {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--brand-dark);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.owner-page .address-preview-value--empty {
+  font-weight: 400;
+  color: var(--muted);
+}
 .owner-page #reg-age {
   background-color: #f3ece4;
   color: var(--brand-dark);
