@@ -66,14 +66,7 @@ export default function TablesideOrderView({
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'gcash'
-  const [discountType, setDiscountType] = useState(''); // '' | 'Senior' | 'PWD' | 'Both'
-  const [seniorRequested,
-    setSeniorRequested] =
-    useState(false);
-
-  const [pwdRequested,
-    setPwdRequested] =
-    useState(false);
+  const [discountType, setDiscountType] = useState(''); // '' | 'Both' (PWD / Senior Citizen 20%)
   const [paymentProof, setPaymentProof] = useState(null);
   const [uploadingProof, setUploadingProof] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // null | 'time-warning' | 'time-up' | 'assist-ask' | 'assist-done' | 'assist-completed' | 'pay-confirm' | 'thanks' | 'gcash-upload'
@@ -960,57 +953,29 @@ export default function TablesideOrderView({
                       <div className="bill-discount-box">
                         <strong className="bill-discount-title">Discount</strong>
 
-                        <div className="bill-discount-options">
-                          <label className="bill-discount-option">
-                            <input
-                              type="radio"
-                              name="discount"
-                              value=""
-                              checked={discountType === ''}
-                              onChange={() => setDiscountType('')}
-                            />
-                            <span>None</span>
-                          </label>
-
-                          <label className="bill-discount-option">
-                            <input
-                              type="radio"
-                              name="discount"
-                              value="Senior"
-                              checked={discountType === 'Senior'}
-                              onChange={() => setDiscountType('Senior')}
-                            />
-                            <span>Senior Citizen</span>
-                          </label>
-
-                          <label className="bill-discount-option">
-                            <input
-                              type="radio"
-                              name="discount"
-                              value="PWD"
-                              checked={discountType === 'PWD'}
-                              onChange={() => setDiscountType('PWD')}
-                            />
-                            <span>PWD</span>
-                          </label>
-
-                          <label className="bill-discount-option">
-                            <input
-                              type="radio"
-                              name="discount"
-                              value="Both"
-                              checked={discountType === 'Both'}
-                              onChange={() => setDiscountType('Both')}
-                            />
-                            <span>Both PWD and Senior Citizen</span>
-                          </label>
-                        </div>
+                        <label
+                          className={`bill-discount-checkbox ${
+                            discountType ? 'bill-discount-checkbox--checked' : ''
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            id="discount-pwd-senior"
+                            checked={Boolean(discountType)}
+                            onChange={(e) =>
+                              setDiscountType(e.target.checked ? 'Both' : '')
+                            }
+                          />
+                          <span>
+                            <strong>PWD / Senior Citizen Discount</strong>
+                            <small>20% off per eligible guest (ID verification required)</small>
+                          </span>
+                        </label>
 
                         {discountType && (
                           <p className="bill-discount-hint">
-                            Please present your{' '}
-                            {discountType === 'Both' ? 'PWD and Senior Citizen' : discountType} ID
-                            to the cashier for verification.
+                            Please present your valid PWD or Senior Citizen ID(s) to the cashier
+                            for verification.
                           </p>
                         )}
                       </div>
@@ -1473,9 +1438,8 @@ export default function TablesideOrderView({
                 <>
                   <br />
                   <span style={{ display: 'inline-block', marginTop: '8px', color: '#9b3d28', fontWeight: 600 }}>
-                    Discount applied:{' '}
-                    {discountType === 'Both' ? 'PWD & Senior Citizen' : discountType}. Your bill
-                    total will be updated after the cashier verifies your ID(s).
+                    Discount applied: PWD / Senior Citizen (20%). Your bill total will be updated
+                    after the cashier verifies your ID(s).
                   </span>
                 </>
               ) : null}

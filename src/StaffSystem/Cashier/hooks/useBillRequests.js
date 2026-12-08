@@ -13,7 +13,7 @@ export const DISCOUNT_RATE = 0.2;
 export const DISCOUNT_LABELS = {
   pwd: 'PWD',
   senior: 'Senior Citizen',
-  both: 'PWD & Senior Citizen',
+  both: 'PWD / Senior Citizen',
 };
 
 export function discountPerPerson() {

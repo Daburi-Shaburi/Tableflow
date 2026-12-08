@@ -708,20 +708,54 @@ body {
   color: var(--color-text-dark);
 }
 
-.bill-discount-options {
+.bill-discount-checkbox {
   margin-top: 8px;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background-color: var(--color-white);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.bill-discount-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.95rem;
-  color: var(--color-text-dark);
+.bill-discount-checkbox:hover {
+  border-color: var(--color-primary);
+  background-color: #fffaf5;
+}
+
+.bill-discount-checkbox--checked {
+  border-color: var(--color-primary);
+  background-color: var(--color-peach);
+}
+
+.bill-discount-checkbox input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: var(--color-primary);
   cursor: pointer;
+}
+
+.bill-discount-checkbox span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.3;
+}
+
+.bill-discount-checkbox strong {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--color-text-dark);
+}
+
+.bill-discount-checkbox small {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
 }
 
 .bill-discount-hint {

@@ -10,7 +10,7 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const DISCOUNT_LABELS = {
   pwd: 'PWD',
   senior: 'Senior Citizen',
-  both: 'PWD & Senior Citizen',
+  both: 'PWD / Senior Citizen',
 };
 
 function formatPeso(amount) {
